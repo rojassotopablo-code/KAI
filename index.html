@@ -449,7 +449,7 @@ a{color:var(--cy)}
         <label class="btn" style="display:grid;place-items:center;margin:0;color:var(--ink)">Importar<input type="file" id="impFile" accept=".json" hidden></label>
         <button class="btn" id="clrChat">Borrar conversación</button>
       </div>
-      <p class="note" id="ver">KAI v5.4 · Tiempo real</p>
+      <p class="note" id="ver">KAI v5.4.1 · Tiempo real</p>
     </div>
   </div>
 </div>
@@ -705,6 +705,7 @@ function speak(text){
       for (const x of parts){ if ((s + x).length > 260 && s) break; s += x; }
       say = s.trim() + ' El detalle está en pantalla.';
     }
+    rememberSpoken(say);
     const u = new SpeechSynthesisUtterance(say);
     const v = voices.find(v => v.name === cfg.voice) || voices.find(v => /es[-_](CL|419|MX|US)/i.test(v.lang)) || voices[0];
     if (v){ u.voice = v; u.lang = v.lang; } else u.lang = 'es-CL';
@@ -722,18 +723,21 @@ function speak(text){
 const SPK = {on:false, buf:'', chars:0, pend:0, capped:false, ended:false, any:false, idle:null, wake:null, inCode:false};
 function pickVoice(u){ const v = voices.find(v => v.name === cfg.voice) || voices.find(v => /es[-_](CL|419|MX|US)/i.test(v.lang)) || voices[0]; if (v){ u.voice = v; u.lang = v.lang; } else u.lang = 'es-CL'; u.rate = +cfg.rate || 1; }
 function streamSpeechStart(){
-  Object.assign(SPK, {on:!cfg.mute && 'speechSynthesis' in window, buf:'', chars:0, pend:0, capped:false, ended:false, any:false, inCode:false});
+  Object.assign(SPK, {on:!cfg.mute && 'speechSynthesis' in window, buf:'', chars:0, pend:0, capped:false, ended:false, any:false, inCode:false, tail:false, tailDone:false, waits:0});
   SPK.idle = new Promise(res => SPK.wake = res);
   if (SPK.on) try { speechSynthesis.cancel(); } catch(_){}
 }
 function speakPiece(t){
   t = clean(t); if (!t || t.length < 2) return;
   if (!SPK.any){ SPK.any = true; pauseRec(); speaking = true; setState('speaking'); }
-  SPK.pend++;
+  SPK.pend++; rememberSpoken(t);
   const u = new SpeechSynthesisUtterance(t); pickVoice(u);
-  let fin = false;
+  let fin = false, g = null;
+  const dur = 4000 + t.length * 130 / (+cfg.rate || 1);
   const end = () => { if (fin) return; fin = true; clearTimeout(g); SPK.pend--; checkSpeechIdle(); };
-  const g = setTimeout(end, 5000 + t.length * 120 / (+cfg.rate || 1)); // seguro si el navegador no avisa
+  // el seguro corre desde que la frase empieza a sonar (no desde que entra a la cola)
+  u.onstart = () => { clearTimeout(g); g = setTimeout(end, dur); };
+  g = setTimeout(end, 90000); // respaldo si el navegador nunca avisa que empezó
   u.onend = end; u.onerror = end;
   speechSynthesis.speak(u);
 }
@@ -760,6 +764,10 @@ function streamSpeechEnd(){
 }
 function checkSpeechIdle(){
   if (!SPK.ended || SPK.pend > 0) return;
+  if ('speechSynthesis' in window && (speechSynthesis.speaking || speechSynthesis.pending) && (SPK.waits = (SPK.waits || 0) + 1) < 120){ setTimeout(checkSpeechIdle, 250); return; }
+  SPK.waits = 0;
+  if (SPK.any && !SPK.tailDone){ if (SPK.tail) return; SPK.tail = true; setTimeout(() => { SPK.tail = false; SPK.tailDone = true; checkSpeechIdle(); }, 700); return; }
+  SPK.tailDone = false; // el eco de la sala se apaga antes de volver a escuchar
   if (SPK.any){ SPK.any = false; speaking = false; setState(wakeOn ? 'listening' : 'idle'); resumeRec(); if (followUp && SR){ followUp = false; paused = false; arm((+cfg.convSeg || 15) * 1000, true); startRec(); } }
   if (SPK.wake){ const w = SPK.wake; SPK.wake = null; w(); }
 }
@@ -821,10 +829,28 @@ function bumpSilence(){
   heardAny = true; clearTimeout(armTimer); clearTimeout(silTimer);
   silTimer = setTimeout(submitCapture, pausaMs());
 }
+// Lo último que KAI dijo en voz alta (para reconocer su propio eco)
+const spokenLog = [];
+function rememberSpoken(t){ const now = Date.now(); spokenLog.push({t:norm(clean(t)), at:now}); while (spokenLog.length && now - spokenLog[0].at > 90000) spokenLog.shift(); }
+function isEcho(text){
+  const n = norm(text), now = Date.now(); if (!n) return false;
+  const recent = spokenLog.filter(x => now - x.at < 90000).map(x => x.t).join(' ');
+  if (!recent) return false;
+  const w = n.split(' ').filter(x => x.length > 2), rw = new Set(recent.split(' '));
+  if (n.split(' ').length < 3 || w.length < 2) return false; // respuestas cortas («sí», «dale», «no gracias») nunca se toman como eco
+  if ((' ' + recent + ' ').includes(' ' + n + ' ')) return true;
+  const hit = w.filter(x => rw.has(x)).length / w.length;
+  return hit >= 0.7; // 70% o más de las palabras son las que KAI acaba de decir
+}
 function submitCapture(){
   const text = (buf + ' ' + pend).replace(/\s+/g, ' ').trim();
   armed = false; buf = ''; pend = ''; clearTimeout(silTimer); clearTimeout(armTimer);
   if (pendingConfirm && text){ answerConfirm(text); return; }
+  if (text.length > 1 && isEcho(text)){ // KAI se escuchó a sí misma: se descarta y sigue escuchando
+    hint.innerHTML = '<span style="opacity:.6">Ignoré mi propio eco</span>';
+    if (followUp !== false) { arm(10000, true); startRec(); } else disarm();
+    return;
+  }
   if (text.length > 1) handle(text); else disarm();
 }
 function addFinal(t){
@@ -846,9 +872,10 @@ function initRec(){
       if (r.isFinal) fin.push(r[0].transcript); else interim += r[0].transcript;
     }
     if (training) return trainResult(fin, interim);
-    if ((busy && !pendingConfirm) || speaking) return;
+    if ((busy && !pendingConfirm) || speaking || ('speechSynthesis' in window && speechSynthesis.speaking && !pendingConfirm)) return;
     if (!armed){
       // ¿apareció la palabra de activación? (se revisa también el texto parcial para reaccionar al instante)
+      fin = fin.filter(f => !isEcho(f)); if (interim && isEcho(interim)) interim = '';
       for (let k = 0; k < fin.length; k++){
         const w = findWake(fin[k]);
         if (w){ arm(); addFinal(w.after); fin.slice(k + 1).forEach(addFinal); pend = ''; if (buf) bumpSilence(); showCapture(); return; }
@@ -858,11 +885,12 @@ function initRec(){
       if (fin.length && wakeOn){ hint.innerHTML = `<span style="opacity:.6">Escuché: «${esc(fin.join(' ').trim())}»</span>`; }
       return;
     }
-    // capturando instrucción
+    // capturando instrucción (los ecos de la propia voz de KAI se descartan frase por frase)
+    if (!pendingConfirm){ fin = fin.filter(f => !isEcho(f)); if (interim && isEcho(interim)) interim = ''; }
     fin.forEach(addFinal);
     pend = interim ? (buf ? interim : (findWake(interim)?.after ?? interim)) : '';
     if (fin.length || interim) bumpSilence();
-    showCapture();
+    if (fin.length || interim || buf) showCapture();
   };
   rec.onerror = e => {
     if (e.error === 'not-allowed' || e.error === 'service-not-allowed'){
