@@ -56,6 +56,15 @@ Para actualizar KAI en el futuro: subes el `index.html` nuevo al mismo repositor
 - No compartas el enlace con la key ya cargada en un equipo ajeno. Si alguna vez se filtra, bórrala en la consola y crea otra.
 - Modelo recomendado para uso diario: **Haiku 5.5** (más rápido y barato). Sonnet 5.5 para tareas más complejas.
 
+## Cambios v5.5 — La conversación se guarda siempre
+- Cada mensaje se guarda **apenas aparece** (antes solo al terminar de hablar, y se perdían las órdenes de navegación, «gracias», «deshaz eso», errores o lo dicho si se cerraba la app).
+- **KAI recuerda de qué venían hablando** al volver a abrir la app (antes veía los mensajes en pantalla, pero había olvidado el contexto).
+- La conversación **se sincroniza entre celular y PC**, con separadores por día. Se guardan los últimos 400 mensajes.
+- Puedes preguntarle por conversaciones pasadas: «¿qué te dije ayer de la camioneta?», «¿qué quedamos de la reunión con el mandante?».
+
+## Cambios v5.4.1
+- Corregido el bucle de eco: KAI ya no se responde a sí misma.
+
 ## Cambios v5.4 — Importar contactos
 - **Desde el teléfono (Android/Chrome):** ☰ › Notas › Contactos › «📱 Importar desde el teléfono»: se abre tu agenda, eliges uno, varios o todos, y quedan en KAI con nombre, número y correo.
 - **Desde archivo (.vcf o .csv)** exportado de Google Contactos, Samsung o iCloud; sirve también en el PC.

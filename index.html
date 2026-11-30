@@ -449,7 +449,7 @@ a{color:var(--cy)}
         <label class="btn" style="display:grid;place-items:center;margin:0;color:var(--ink)">Importar<input type="file" id="impFile" accept=".json" hidden></label>
         <button class="btn" id="clrChat">Borrar conversación</button>
       </div>
-      <p class="note" id="ver">KAI v5.4.1 · Tiempo real</p>
+      <p class="note" id="ver">KAI v5.5 · Tiempo real</p>
     </div>
   </div>
 </div>
@@ -477,10 +477,10 @@ const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2,6
 let db;
 function openDB(){
   return new Promise((res, rej) => {
-    const r = indexedDB.open('jarvis', 8);
+    const r = indexedDB.open('jarvis', 9);
     r.onupgradeneeded = () => {
       const d = r.result;
-      ['proyectos','notas','kv','creaciones','eventos','borrados','kpis','kpireg','contactos','memoria','uso','actividad','rutinas'].forEach(s => d.objectStoreNames.contains(s) || d.createObjectStore(s, {keyPath:'id'}));
+      ['proyectos','notas','kv','creaciones','eventos','borrados','kpis','kpireg','contactos','memoria','uso','actividad','rutinas','chat'].forEach(s => d.objectStoreNames.contains(s) || d.createObjectStore(s, {keyPath:'id'}));
     };
     r.onsuccess = () => res(r.result);
     r.onerror = () => rej(r.error);
@@ -491,7 +491,7 @@ const dbAll = store => new Promise(r => { const q = tx(store).getAll(); q.onsucc
 const dbPutRaw = (store, v) => new Promise(r => { const q = tx(store,'readwrite').put(v); q.onsuccess = () => r(v); q.onerror = () => r(null); });
 const dbDelRaw = (store, id) => new Promise(r => { const q = tx(store,'readwrite').delete(id); q.onsuccess = q.onerror = () => r(); });
 // Los datos que se sincronizan llevan la hora de su último cambio; los borrados dejan una marca para borrarse también en el otro dispositivo
-const SYNCED = ['proyectos','notas','eventos','creaciones','kpis','kpireg','contactos','memoria','uso','rutinas'];
+const SYNCED = ['proyectos','notas','eventos','creaciones','kpis','kpireg','contactos','memoria','uso','rutinas','chat'];
 const dbGet = (store, id) => new Promise(r => { const q = tx(store).get(id); q.onsuccess = () => r(q.result || null); q.onerror = () => r(null); });
 // Grabadora: mientras KAI ejecuta una acción, guarda cómo estaba cada dato antes de cambiarlo (para poder deshacer)
 let recorder = null;
@@ -649,6 +649,32 @@ function scrollLog(force){
   requestAnimationFrame(() => { autoAt = Date.now(); log.scrollTop = log.scrollHeight; });
 }
 function chatMode(){ $('log').parentElement.classList.toggle('chat', !!log.querySelector('.msg.u,.msg.a')); }
+/* ---------- Conversación guardada (se sincroniza entre dispositivos) ---------- */
+let restoring = false, lastMsgTs = 0;
+const nextTs = () => (lastMsgTs = Math.max(Date.now(), lastMsgTs + 1), new Date(lastMsgTs).toISOString()); // orden exacto aunque dos mensajes caigan en el mismo milisegundo
+function msgText(d){ return d.dataset.raw || (d.querySelector('.thumbs') ? '📎 ' : '') + [...d.childNodes].filter(x => x.nodeType === 3).map(x => x.textContent).join(''); }
+async function persistMsg(d){
+  if (restoring || !db || !d || !(d.classList.contains('u') || d.classList.contains('a'))) return;
+  const t = msgText(d).trim(); if (!t) return;
+  if (!d.dataset.mid) d.dataset.mid = uid();
+  await dbPut('chat', {id:d.dataset.mid, r:d.classList.contains('u') ? 'u' : 'a', t:t.slice(0, 20000), fecha:d.dataset.fecha || (d.dataset.fecha = nextTs())});
+  pruneChat();
+}
+let pruneT = null;
+function pruneChat(){ clearTimeout(pruneT); pruneT = setTimeout(async () => { const all = (await dbAll('chat')).sort((a, b) => b.fecha.localeCompare(a.fecha)); for (const m of all.slice(400)) await dbDel('chat', m.id); }, 5000); } // se guardan los últimos 400 mensajes
+// La memoria de corto plazo de Claude se reconstruye desde los últimos mensajes guardados
+function historyFromChat(msgs){
+  const out = [];
+  for (const m of msgs){
+    const role = m.r === 'u' ? 'user' : 'assistant', t = String(m.t || '').trim(); if (!t) continue;
+    if (out.length && out[out.length - 1].role === role) out[out.length - 1].content += '\n\n' + t;
+    else out.push({role, content:t});
+  }
+  while (out.length && out[0].role !== 'user') out.shift();
+  if (out.length && out[out.length - 1].role === 'user') out.pop(); // el último turno sin respuesta no se arrastra
+  return out;
+}
+
 function addMsg(role, text, opts = {}){
   const e = log.querySelector('.empty'); if (e) e.remove();
   hideTyping();
@@ -665,6 +691,8 @@ function addMsg(role, text, opts = {}){
       tick();
     } else fin();
   } else d.textContent = text;
+  if ((role === 'u' || role === 'a') && !restoring && !d.dataset.fecha) d.dataset.fecha = nextTs();
+  if ((role === 'u' || role === 'a') && text && !opts.live) setTimeout(() => persistMsg(d), 0);
   if (role === 's' || role === 'e') vStatus(text, role === 'e');
   log.appendChild(d); chatMode(); scrollLog(role === 'u');
   return d;
@@ -1265,6 +1293,12 @@ const actions = {
     refreshUI(); renderRut && renderRut();
     return hits.length ? {ok:true, eliminados:hits, nota:'Se puede deshacer con «deshaz eso».'} : {error:`No encontré ${tipo} que coincida con "${nombre}"`};
   },
+  async buscar_conversaciones({texto = '', desde = '', hasta = '', limite = 20}){
+    const words = norm(texto).split(' ').filter(w => w.length > 2);
+    const all = (await dbAll('chat')).filter(m => (!validDate(desde) || m.fecha.slice(0, 10) >= desde) && (!validDate(hasta) || m.fecha.slice(0, 10) <= hasta)).sort((a, b) => b.fecha.localeCompare(a.fecha));
+    const hits = all.filter(m => !words.length || words.every(w => norm(m.t).includes(w))).slice(0, Math.min(40, limite));
+    return {coincidencias:hits.map(m => ({fecha:new Date(m.fecha).toLocaleString('es-CL', {dateStyle:'short', timeStyle:'short'}), quien:m.r === 'u' ? 'usuario' : 'KAI', texto:m.t.slice(0, 600)})), total_mensajes_guardados:all.length};
+  },
   async deshacer_ultimo(){ const r = await undoLast(); return r.n ? {ok:true, deshecho:r.resumen} : {error:'No hay acciones recientes para deshacer'}; },
   async recordar({texto, tipo = 'otro'}){
     if (!texto || texto.length < 3) return {error:'Nada que recordar'};
@@ -1364,6 +1398,7 @@ const tools = [
   {name:'plan_de_trabajo', description:'Para encargos grandes con varias partes o entregables (por ejemplo «prepárame todo para la auditoría», «arma la campaña del mes», «organiza la semana del equipo»): muestra al usuario un plan de 3 a 12 pasos antes de empezar. El último paso debe ser revisar y corregir el trabajo.', input_schema:S({objetivo:{type:'string'}, pasos:{type:'array', items:{type:'string'}}}, ['objetivo','pasos'])},
   {name:'avance_plan', description:'Marca el avance de un paso del plan activo (numerado desde 1).', input_schema:S({paso:{type:'number'}, estado:{type:'string', enum:['en_curso','hecho','omitido','error']}, nota:{type:'string'}}, ['paso','estado'])},
   {name:'eliminar', description:'Elimina algo cuando el usuario lo pide: proyecto, tarea (indica proyecto), evento (con fecha si hay varios), nota, creacion (documento, presentación, Excel, app), kpi (con su historial), contacto, rutina o memoria. todos=true para borrar varias: todas las notas, todos los eventos de una fecha, o las tareas completadas de un proyecto (nombre="completadas"). Siempre se pide confirmación al usuario y se puede deshacer.', input_schema:S({tipo:{type:'string', enum:['proyecto','tarea','evento','nota','creacion','kpi','contacto','rutina','memoria']}, nombre:{type:'string', description:'Nombre, título o texto aproximado'}, proyecto:{type:'string'}, fecha:{type:'string'}, todos:{type:'boolean'}}, ['tipo'])},
+  {name:'buscar_conversaciones', description:'Busca en las conversaciones anteriores con el usuario (guardadas y sincronizadas). Úsalo cuando pregunte qué hablaron antes («¿qué te dije ayer de…?», «¿qué quedamos de…?») o necesites recuperar algo dicho en otra sesión. Con texto vacío devuelve lo más reciente.', input_schema:S({texto:{type:'string'}, desde:{type:'string'}, hasta:{type:'string'}, limite:{type:'number'}})},
   {name:'deshacer_ultimo', description:'Deshace todos los cambios que hiciste en tu última respuesta con cambios (cuando el usuario diga «deshaz eso», «vuelve atrás», «no, revierte»).', input_schema:S({})},
   {name:'recordar', description:'Guarda un dato durable sobre el usuario en la memoria de KAI (persona de su equipo y su rol, preferencia de cómo hacer las cosas, dato de su trabajo, proyecto o pyme). Redáctalo como una frase clara en tercera persona, por ejemplo «Juan Pérez es supervisor del turno 7x7 A».', input_schema:S({texto:{type:'string'}, tipo:{type:'string', enum:['persona','preferencia','trabajo','proyecto','pyme','otro']}}, ['texto'])},
   {name:'olvidar', description:'Borra de la memoria los datos que coincidan con el texto indicado.', input_schema:S({buscar:{type:'string'}}, ['buscar'])},
@@ -2208,6 +2243,7 @@ Cómo responder:
 - Para borrar cualquier cosa que el usuario pida eliminar usa la herramienta eliminar (no digas que no puedes): KAI le pedirá confirmación por voz o con botón antes de borrar. Si hay varias coincidencias, pregunta cuál.
 - Todo lo que cambias queda registrado y el usuario puede deshacerlo; algunas acciones importantes (borrar, reescribir completo) le piden confirmación: si no autoriza, no insistas.
 - Rutinas: para cosas que se repiten («todos los días a las 7…», «cada lunes…», «avísame si…») usa crear_rutina; llegan como notificación aunque KAI esté cerrado. Un aviso único con fecha y hora va como evento con crear_evento.
+- La conversación se guarda: si el usuario se refiere a algo hablado antes que no ves en el contexto, usa buscar_conversaciones.
 - Usa las herramientas sin pedir permiso. Si no encuentras algo, lista antes de rendirte. Para "qué tengo hoy" usa resumen_pendientes.
 - Si necesitas información actual (noticias, precios, normativa vigente, datos recientes) y tienes búsqueda web, úsala.
 - Memoria: tienes una memoria persistente del usuario (abajo). Úsala con naturalidad, sin recitarla. ${cfg.autoMem !== false ? 'Cuando el usuario cuente algo durable y útil para el futuro (personas de su equipo y sus roles, mandantes, cómo le gusta que hagas las cosas, decisiones, datos de sus proyectos o de su pyme), guárdalo con recordar sin preguntar y sin anunciarlo largamente. No guardes lo pasajero ni lo que ya está en la memoria.' : 'Solo guarda algo en memoria cuando el usuario lo pida explícitamente («recuerda que…»).'} Nunca guardes contraseñas, llaves, números de tarjetas o cuentas, ni datos de salud. Si el usuario corrige algo que recordabas, usa olvidar y recordar con el dato correcto.`;
@@ -2400,7 +2436,7 @@ async function askClaude(text, retried){ // text: texto o lista de bloques (con 
       let data = await callClaude(model, onText);
       // si Haiku decide crear o reescribir un entregable, ese paso lo hace Sonnet para mejor calidad
       if (cfg.model === 'auto' && model === 'claude-haiku-5-5' && (data.content || []).some(c => c.type === 'tool_use' && HEAVY_TOOLS.includes(c.name))){ model = 'claude-sonnet-5-5'; if (live){ live.remove(); live = null; } data = await callClaude(model, onText); }
-      if (live){ streamSpeechFeed('\n'); paint(); live.classList.remove('live'); lastLive = live; if (!live.dataset.raw.trim()){ live.remove(); lastLive = null; } }
+      if (live){ streamSpeechFeed('\n'); paint(); live.classList.remove('live'); lastLive = live; if (!live.dataset.raw.trim()){ live.remove(); lastLive = null; } else persistMsg(live); }
       const content = cleanContent(data.content);
       if (data.stop_reason === 'pause_turn'){ if (content.length) history.push({role:'assistant', content}); continue; } // búsqueda web larga: continuar
       const uses = data.stop_reason === 'tool_use' ? content.filter(c => c.type === 'tool_use') : [];
@@ -2622,7 +2658,7 @@ async function handle(text){
   hideTyping();
   const myTurn = turnId, nAct = myTurn ? (await dbAll('actividad')).filter(e => e.turno === myTurn && !e.deshecho).length : 0;
   const streamed = lastLive && lastLive.isConnected;
-  if (reply){ if (streamed){ lastLive.dataset.raw = reply; lastLive.innerHTML = renderMD(reply); lastLive.querySelectorAll('a').forEach(a => { a.target = '_blank'; a.rel = 'noopener'; }); } else addMsg('a', reply, {animate:true});
+  if (reply){ if (streamed){ lastLive.dataset.raw = reply; lastLive.innerHTML = renderMD(reply); lastLive.querySelectorAll('a').forEach(a => { a.target = '_blank'; a.rel = 'noopener'; }); persistMsg(lastLive); } else addMsg('a', reply, {animate:true});
     if (nAct){ const u = document.createElement('button'); u.className = 'chipbtn'; u.style.alignSelf = 'flex-start'; u.textContent = `↩ Deshacer ${nAct === 1 ? 'el cambio' : 'los ' + nAct + ' cambios'} de esta respuesta`;
       u.onclick = async () => { const k = await undoTurn(myTurn); u.textContent = k ? '✓ Deshecho' : 'Ya estaba deshecho'; u.disabled = true; }; log.appendChild(u); scrollLog(); } hint.textContent = ''; if (vCur) $('vMsg').textContent = reply.split('\n')[0].slice(0, 220); followUp = !endConv && (cfg.followUp === 'siempre' || (cfg.followUp !== 'nunca' && /\?\s*$/.test(reply.trim())));
     if (SPK.on && (SPK.any || SPK.chars || SPK.pend)){ streamSpeechEnd(); await SPK.idle; }
@@ -2630,7 +2666,23 @@ async function handle(text){
   else { SPK.on = false; }
   if (wakeOn) startRec();
   if (!speaking && !armed) setState(wakeOn ? 'listening' : 'idle', wakeOn ? `Di «${cfg.wake}» cuando me necesites` : 'Toca el orbe para hablar');
-  kvSet('chatlog', [...log.querySelectorAll('.msg.u,.msg.a')].slice(-40).map(d => ({r:d.classList.contains('u') ? 'u' : 'a', t:d.dataset.raw || (d.querySelector('.thumbs') ? '📎 ' : '') + [...d.childNodes].filter(x => x.nodeType === 3).map(x => x.textContent).join('')})));
+  // (cada mensaje ya se guardó al aparecer)
+}
+
+function restoreChat(chatMsgs){
+  const show = chatMsgs.slice(-60);
+  log.innerHTML = '';
+  if (!show.length){ emptyLog(); history = []; return; }
+  restoring = true;
+  let lastDay = '';
+  for (const m of show){
+    const day = (m.fecha || '').slice(0, 10);
+    if (day && day !== lastDay){ lastDay = day; const s = addMsg('s', day === hoy() ? 'Hoy' : new Date(day + 'T12:00').toLocaleDateString('es-CL', {weekday:'long', day:'numeric', month:'long'})); s.style.textTransform = 'capitalize'; }
+    const d = addMsg(m.r, m.t); d.dataset.mid = m.id; d.dataset.fecha = m.fecha;
+  }
+  restoring = false;
+  history = historyFromChat(chatMsgs.slice(-24)); // KAI recuerda de qué venían hablando
+  setTimeout(() => scrollLog(true), 100);
 }
 
 /* ================= Eventos ================= */
@@ -2764,7 +2816,7 @@ $('saveCfg').addEventListener('click', async () => {
   updateWakeBtn();
 });
 $('testVoice').addEventListener('click', () => { cfg.voice = $('voice').value; cfg.rate = +$('rate').value; const m = cfg.mute; cfg.mute = false; speak('Hola, soy KAI. Sistemas en línea.').then(() => cfg.mute = m); });
-$('clrChat').addEventListener('click', async () => { history = []; await kvSet('chatlog', []); emptyLog(); });
+$('clrChat').addEventListener('click', async () => { history = []; for (const m of await dbAll('chat')) await dbDel('chat', m.id); await kvSet('chatlog', []); emptyLog(); });
 $('expBtn').addEventListener('click', async () => {
   const data = {version:2, exportado:new Date().toISOString(), proyectos:await dbAll('proyectos'), notas:await dbAll('notas')};
   const a = document.createElement('a');
@@ -2848,7 +2900,7 @@ async function syncNow(manual){
       const {data, sha} = await pullRemote();
       let changedLocal = false, changedRemote = !data;
       if (data){ ({changedLocal, changedRemote} = await mergeRemote(data)); }
-      if (changedLocal){ refreshUI(); scheduleDash(); if (vCur) openViewer(vCur); }
+      if (changedLocal){ refreshUI(); scheduleDash(); if (vCur) openViewer(vCur); if (!busy && !speaking){ const cm = (await dbAll('chat')).sort((a, b) => a.fecha.localeCompare(b.fecha)); const shown = [...log.querySelectorAll('[data-mid]')].map(x => x.dataset.mid); if (cm.length && cm.some(m => !shown.includes(m.id))) restoreChat(cm); } }
       if (!changedRemote){ syncSha = sha; break; }
       const snap = await localSnapshot();
       const put = await gh(SYNC_FILE, {method:'PUT', body:JSON.stringify({message:'KAI: sincronización', content:b64enc(JSON.stringify(snap)), ...(sha ? {sha} : {})})});
@@ -3115,8 +3167,12 @@ async function checkFiles(){
 (async () => {
   try { db = await openDB(); } catch(_){ addMsg('e', 'No pude abrir el almacenamiento local de este navegador.'); return; }
   await loadCfg(); fillCfg(); if ('speechSynthesis' in window) loadVoices();
-  const saved = await kvGet('chatlog', []);
-  if (saved.length){ saved.forEach(m => addMsg(m.r, m.t)); setTimeout(() => scrollLog(true), 100); } else emptyLog();
+  let chatMsgs = (await dbAll('chat')).sort((a, b) => a.fecha.localeCompare(b.fecha));
+  if (!chatMsgs.length){ // migrar la conversación guardada por versiones anteriores
+    const old = await kvGet('chatlog', []), base = Date.now() - old.length * 1000;
+    for (let i = 0; i < old.length; i++){ const m = {id:uid(), r:old[i].r, t:old[i].t, fecha:new Date(base + i * 1000).toISOString()}; await dbPut('chat', m); chatMsgs.push(m); }
+  }
+  restoreChat(chatMsgs);
   initRec();
   if (!SR) addMsg('s', 'Este navegador no reconoce voz. Usa Chrome o Edge para hablar con KAI.');
   if (!cfg.apiKey) addMsg('s', 'Modo básico: agrega tu API key en ☰ › Ajustes para conversar libremente.');
