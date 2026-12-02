@@ -392,6 +392,18 @@ a{color:var(--cy)}
       <div class="row"><button class="btn sm" id="rutResumen" type="button">+ Resumen diario 7:00 (lun a vie)</button><button class="btn sm" id="rutKpi" type="button">+ Alerta de KPIs en rojo 8:00</button><button class="btn sm" id="rutInforme" type="button">+ Informe semanal lunes 8:30</button></div>
       <p class="note">O pídelas por voz: «KAI, todos los viernes a las 17 recuérdame enviar el reporte de turno».</p>
 
+      <h3>MineX Core</h3>
+      <div class="card"><div class="t"><strong id="mxState">No conectado</strong></div><div class="small" id="mxInfo">KAI puede consultar MineX por voz: tiempos efectivos, protocolos de carga, curvas S, línea base RF, bodega, área eléctrica y más. Por ahora solo lee, no modifica nada.</div></div>
+      <div id="mxForm">
+        <label for="mxUser">Usuario de MineX</label>
+        <input class="f" id="mxUser" placeholder="projass" autocomplete="off" autocapitalize="none" spellcheck="false">
+        <label for="mxPass">Contraseña de MineX</label>
+        <input class="f" id="mxPass" type="password" autocomplete="off">
+        <div class="row"><button class="btn p" id="mxLogin" type="button">Conectar MineX</button></div>
+        <p class="note">La contraseña no se guarda: KAI guarda solo una sesión en este dispositivo. Conéctalo una vez en el celular y otra en el PC.</p>
+      </div>
+      <div class="row" id="mxOut" hidden><button class="btn" id="mxTest" type="button">Probar conexión</button><button class="btn" id="mxLogout" type="button">Desconectar</button></div>
+
       <h3>Gasto de Claude</h3>
       <div class="card" id="usoCard"><div class="small">Cargando…</div></div>
       <label for="tope">Tope mensual (US$): KAI deja de consultar a Claude al llegar</label>
@@ -449,7 +461,7 @@ a{color:var(--cy)}
         <label class="btn" style="display:grid;place-items:center;margin:0;color:var(--ink)">Importar<input type="file" id="impFile" accept=".json" hidden></label>
         <button class="btn" id="clrChat">Borrar conversación</button>
       </div>
-      <p class="note" id="ver">KAI v5.5 · Tiempo real</p>
+      <p class="note" id="ver">KAI v5.6 · MineX</p>
     </div>
   </div>
 </div>
@@ -1412,6 +1424,188 @@ const tools = [
   {name:'listar_notas', description:'Lee las notas más recientes.', input_schema:S({limite:{type:'number'}})}
 ];
 
+/* ================= MineX Core (fase A: solo lectura) ================= */
+const MX = {
+  key:'AIzaSyBX1KHt1E-C3Wc6CsWPsj2sLtAwHjYeLkc', proj:'minex-core', url:'https://minex-core.web.app',
+  ses:null, cache:{}, refreshing:null,
+  MOD:{operaciones:'Operaciones', seguridad:'Seguridad', confiabilidad:'Confiabilidad', planificacion:'Planificación', bodega:'Bodega', electrica:'Área eléctrica', ingenieria:'Ingeniería', ventas:'Ventas'},
+  COLS:{
+    tiempos_efectivos:['operaciones','Registros de tiempo por cuadrilla (actividades efectivas, programadas y pérdidas)'],
+    tiempos_config:['operaciones','Lista estándar de actividades y tipos de trabajo de tiempos efectivos'],
+    planes_carga:['operaciones','Protocolos de carga (planta, correa, supervisor, herramientas cargadas, estado)'],
+    plan_carga_config:['operaciones','Lista de herramientas y equivalencias de metodología'],
+    cuadrillas_operaciones:['operaciones','Cuadrillas: supervisor y trabajadores'],
+    registros_empalme:['operaciones','Registros de empalmes'],
+    ordenes_trabajo:['operaciones','Órdenes de trabajo'],
+    documentos_operaciones:['operaciones','Documentos cargados en Operaciones'],
+    personas_bodega_listado:['operaciones','Listado de personas'],
+    curvas_s:['planificacion','Curvas S: avance teórico contra real por tema'],
+    reportes_fallas:['planificacion','Reportes de fallas'],
+    documentos_planificacion:['planificacion','Documentos de Planificación'],
+    linea_base:['seguridad','Línea base de riesgos de fatalidad (RF) y su evidencia'],
+    bloques_hse:['seguridad','Bloques HSE'],
+    rf01_energia_electrica:['seguridad','RF01 energía eléctrica'], rf02_trabajo_altura:['seguridad','RF02 trabajo en altura'], rf03_maniobras_izaje:['seguridad','RF03 maniobras de izaje'], rf04_liberacion_energia:['seguridad','RF04 liberación de energía'], rf06_incendio:['seguridad','RF06 incendio'], rf07_sustancias_peligrosas:['seguridad','RF07 sustancias peligrosas'], rf09_partes_moviles:['seguridad','RF09 partes móviles'], rf10_conduccion:['seguridad','RF10 conducción'], rf13_caida_objetos:['seguridad','RF13 caída de objetos'], rf20_silice:['seguridad','RF20 sílice'], rf22_falla_estructuras:['seguridad','RF22 falla de estructuras'], rf27_atropello:['seguridad','RF27 atropello'], rf30_tiro_arrastre:['seguridad','RF30 tiro y arrastre'],
+    revisiones_bodega_almacenamiento:['bodega','Revisiones de almacenamiento de bodega'],
+    documentos_bodega:['bodega','Documentos de Bodega'],
+    transformador:['electrica','Transformadores'], enrollador:['electrica','Enrolladores'], winche:['electrica','Winches'], tablero:['electrica','Tableros'], registros_vulcanizadores:['electrica','Registros de vulcanizadoras'], pruebas_operacionales:['electrica','Pruebas operacionales'], equipos_prestados:['electrica','Equipos prestados'], pruebas_auxiliares:['electrica','Pruebas auxiliares'], bolsa_presion:['electrica','Bolsas de presión'], bomba_presion:['electrica','Bombas de presión'], control_temperatura:['electrica','Control de temperatura'], placas_vulcanizadoras:['electrica','Placas vulcanizadoras'], electricos_listado:['electrica','Listado de eléctricos'], equipos_series_electrica:['electrica','Equipos y números de serie'], documentos_electrica:['electrica','Documentos del Área eléctrica'],
+    mapa_calor_cargas:['ingenieria','Mapa de calor de correas'], mejoras_ingenieria:['ingenieria','Mejoras de ingeniería'], ing_reuniones:['ingenieria','Reuniones de ingeniería'], documentos_ingenieria:['ingenieria','Documentos de Ingeniería'],
+    documentos_confiabilidad:['confiabilidad','Documentos de Confiabilidad'],
+    ventas_selecciones:['ventas','Fichas guardadas del selector de correas y rodillos'], ventas_progreso:['ventas','Avance de los cursos de ventas'],
+    solicitudes_eliminacion:['general','Solicitudes de eliminación que esperan autorización del administrador']
+  }
+};
+const MX_DROP = /^(url|urls|foto|fotos|fotosProceso|imagen|imagenes|img|path|storagePath|thumb|thumbs|firma|firmas|base64|blob|data64)$|url$|Url$|path$|Path$|foto$|Foto$|base64/i;
+const MX_FECHAS = ['fecha','fechaISO','fechaInicio','dia','fechaRegistro','creado','creadoEn','createdAt','fechaCreacion','timestamp','ts','actualizado','updatedAt','modificado'];
+
+async function mxSes(){ if (!MX.ses) MX.ses = await kvGet('minex', null); return MX.ses; }
+async function mxSave(s){ MX.ses = s; await kvSet('minex', s); renderMinex(); }
+async function mxPost(url, body, form){
+  const r = await fetch(url, {method:'POST', headers:{'Content-Type':form ? 'application/x-www-form-urlencoded' : 'application/json'}, body:form ? body : JSON.stringify(body)});
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok){ const m = (j.error && (j.error.message || j.error)) || r.status; throw new Error(String(m)); }
+  return j;
+}
+async function mxLogin(usuario, pass){
+  usuario = String(usuario || '').trim().toLowerCase().replace(/@minex\.local$/, '');
+  if (!usuario || !pass) throw new Error('Escribe tu usuario y contraseña de MineX.');
+  let j;
+  try { j = await mxPost(`https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=${MX.key}`, {email:usuario + '@minex.local', password:pass, returnSecureToken:true}); }
+  catch(e){ throw new Error(/INVALID|PASSWORD|EMAIL_NOT_FOUND|USER_DISABLED/.test(e.message) ? 'Usuario o contraseña incorrectos.' : /TOO_MANY/.test(e.message) ? 'Demasiados intentos. Espera unos minutos.' : 'No se pudo conectar con MineX: ' + e.message); }
+  MX.cache = {};
+  await mxSave({usuario, uid:j.localId, refresh:j.refreshToken, id:j.idToken, exp:Date.now() + (+j.expiresIn - 120) * 1000, desde:new Date().toISOString()});
+}
+function mxToken(force){
+  if (!MX.refreshing) MX.refreshing = mxToken1(force).finally(() => { MX.refreshing = null; });
+  return MX.refreshing;
+}
+async function mxToken1(force){
+  const s = await mxSes();
+  if (!s || !s.refresh) throw new Error('MineX no está conectado en este dispositivo. Conéctalo en Ajustes › MineX Core con tu usuario de MineX.');
+  if (!force && s.id && Date.now() < s.exp) return s.id;
+  let j;
+  try { j = await mxPost(`https://securetoken.googleapis.com/v1/token?key=${MX.key}`, 'grant_type=refresh_token&refresh_token=' + encodeURIComponent(s.refresh), true); }
+  catch(e){
+    if (/TOKEN_EXPIRED|INVALID_REFRESH|USER_DISABLED|USER_NOT_FOUND/.test(e.message)){ await mxSave(null); throw new Error('La sesión de MineX venció. Vuelve a conectarla en Ajustes › MineX Core.'); }
+    throw new Error('No se pudo conectar con MineX: ' + e.message);
+  }
+  await mxSave({...s, id:j.id_token, refresh:j.refresh_token || s.refresh, exp:Date.now() + (+j.expires_in - 120) * 1000});
+  return j.id_token;
+}
+function mxVal(v){
+  if (!v || typeof v !== 'object') return null;
+  if ('stringValue' in v) return v.stringValue;
+  if ('integerValue' in v) return +v.integerValue;
+  if ('doubleValue' in v) return +v.doubleValue;
+  if ('booleanValue' in v) return v.booleanValue;
+  if ('timestampValue' in v) return v.timestampValue;
+  if ('nullValue' in v) return null;
+  if ('mapValue' in v){ const o = {}; for (const [k, x] of Object.entries(v.mapValue.fields || {})) o[k] = mxVal(x); return o; }
+  if ('arrayValue' in v) return (v.arrayValue.values || []).map(mxVal);
+  if ('referenceValue' in v) return v.referenceValue.split('/').pop();
+  if ('geoPointValue' in v) return v.geoPointValue;
+  return null;
+}
+async function mxList(col, ttl = 180000){
+  const c = MX.cache[col];
+  if (c && Date.now() - c.t < ttl) return c.docs;
+  const docs = [];
+  let page = '', tok = await mxToken(), retried = false;
+  for (let i = 0; i < 8; i++){
+    const r = await fetch(`https://firestore.googleapis.com/v1/projects/${MX.proj}/databases/(default)/documents/${encodeURIComponent(col)}?pageSize=300${page ? '&pageToken=' + encodeURIComponent(page) : ''}`, {headers:{Authorization:'Bearer ' + tok}});
+    if (r.status === 401 && !retried){ retried = true; tok = await mxToken(true); i--; continue; }
+    if (r.status === 403) throw new Error(`Tu usuario de MineX no tiene permiso para leer ${col}.`);
+    if (!r.ok) throw new Error(`MineX respondió ${r.status} al leer ${col}.`);
+    const j = await r.json();
+    for (const d of j.documents || []){ const o = {_id:d.name.split('/').pop()}; for (const [k, x] of Object.entries(d.fields || {})) o[k] = mxVal(x); o._mod = d.updateTime; docs.push(o); }
+    if (!j.nextPageToken) break;
+    page = j.nextPageToken;
+  }
+  MX.cache[col] = {t:Date.now(), docs};
+  return docs;
+}
+function mxDate(d){
+  const pick = v => {
+    if (typeof v === 'number' && v > 1e11) return new Date(v).toISOString().slice(0, 10);
+    if (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}/.test(v)) return v.slice(0, 10);
+    if (typeof v === 'string' && /^\d{1,2}[-/]\d{1,2}[-/]\d{4}/.test(v)){ const [a, b, c] = v.split(/[-/]/); return `${c.slice(0, 4)}-${b.padStart(2, '0')}-${a.padStart(2, '0')}`; }
+    return '';
+  };
+  for (const k of MX_FECHAS) if (d[k] !== undefined){ const x = pick(d[k]); if (x) return x; }
+  for (const [k, v] of Object.entries(d)) if (/fecha/i.test(k)){ const x = pick(v); if (x) return x; }
+  return d._mod ? d._mod.slice(0, 10) : '';
+}
+function mxCompact(v, depth = 0){
+  if (typeof v === 'string') return v.startsWith('data:') || /firebasestorage|googleapis\.com\/v0\/b\//.test(v) ? undefined : v.length > 400 ? v.slice(0, 400) + '…' : v;
+  if (Array.isArray(v)){
+    if (depth > 4) return `[${v.length} elementos]`;
+    const a = v.slice(0, 60).map(x => mxCompact(x, depth + 1)).filter(x => x !== undefined && x !== '');
+    if (v.length > 60) a.push(`… y ${v.length - 60} más`);
+    return a;
+  }
+  if (v && typeof v === 'object'){
+    if (depth > 4) return '{…}';
+    const o = {};
+    for (const [k, x] of Object.entries(v)){ if (MX_DROP.test(k) || k === '_mod') continue; const y = mxCompact(x, depth + 1); if (y !== undefined && y !== '' && !(Array.isArray(y) && !y.length)) o[k] = y; }
+    return o;
+  }
+  return v;
+}
+const mxAbierto = d => !(d.finalizado === true || d.cerrado === true || /finaliz|cerrad|complet|terminad/i.test(String(d.estado || '')));
+
+Object.assign(actions, {
+  async minex_consultar({coleccion, desde = '', hasta = '', buscar = '', limite = 40}){
+    coleccion = String(coleccion || '').trim();
+    if (!/^[a-z0-9_]+$/.test(coleccion)) return {error:'Indica una colección de MineX válida.'};
+    let docs;
+    try { docs = await mxList(coleccion); } catch(e){ return {error:e.message}; }
+    const words = norm(buscar).split(' ').filter(w => w.length > 1);
+    const all = docs.map(d => ({d, f:mxDate(d)}));
+    const hits = all.filter(({d, f}) => (!validDate(desde) || (f && f >= desde)) && (!validDate(hasta) || (f && f <= hasta)) && (!words.length || words.every(w => norm(JSON.stringify(d)).includes(w)))).sort((a, b) => b.f.localeCompare(a.f));
+    const out = [];
+    let size = 0;
+    for (const {d, f} of hits.slice(0, Math.min(150, Math.max(1, +limite || 40)))){
+      const c = mxCompact(d); if (f) c._fecha = f;
+      const s = JSON.stringify(c).length;
+      if (size + s > 45000 && out.length) break;
+      size += s; out.push(c);
+    }
+    const info = MX.COLS[coleccion];
+    return {coleccion, modulo:info ? MX.MOD[info[0]] || 'General' : '', descripcion:info ? info[1] : '', total_en_coleccion:docs.length, coincidencias:hits.length, mostrados:out.length, documentos:out,
+      nota:out.length < hits.length ? 'Hay más coincidencias que las mostradas: acota con fechas o buscar si hace falta.' : undefined};
+  },
+  async minex_resumen(){
+    const claves = ['solicitudes_eliminacion','tiempos_efectivos','planes_carga','curvas_s','reportes_fallas','linea_base','cuadrillas_operaciones','registros_empalme','ordenes_trabajo'];
+    const res = await Promise.allSettled(claves.map(c => mxList(c)));
+    const err = res.find(r => r.status === 'rejected');
+    if (err && res.every(r => r.status === 'rejected')) return {error:err.reason.message};
+    const h7 = new Date(Date.now() - 7 * 864e5).toISOString().slice(0, 10), out = {hoy:hoy(), colecciones:{}};
+    claves.forEach((c, i) => {
+      if (res[i].status !== 'fulfilled'){ out.colecciones[c] = {error:res[i].reason.message}; return; }
+      const docs = res[i].value, fs = docs.map(mxDate).filter(Boolean).sort();
+      out.colecciones[c] = {descripcion:MX.COLS[c][1], total:docs.length, ultimo_registro:fs[fs.length - 1] || '', ultimos_7_dias:fs.filter(f => f >= h7).length};
+    });
+    const sol = res[0].status === 'fulfilled' ? res[0].value.filter(d => d.estado === 'pendiente') : [];
+    out.autorizaciones_pendientes = sol.slice(0, 15).map(mxCompact);
+    if (res[2].status === 'fulfilled') out.protocolos_de_carga_abiertos = res[2].value.filter(mxAbierto).slice(0, 15).map(d => { const c = mxCompact(d); delete c.items; delete c.herramientas; return {...c, _fecha:mxDate(d)}; });
+    out.nota = 'Para el detalle de cualquier módulo usa minex_consultar con la colección correspondiente.';
+    return out;
+  },
+  async minex_abrir({modulo = ''}){
+    const m = norm(modulo).replace(/\s/g, '');
+    const k = Object.keys(MX.MOD).find(x => m.includes(x) || x.includes(m)) || '';
+    const url = k ? `${MX.url}/modulos/${k}.html` : MX.url + '/';
+    const d = document.createElement('div'); d.className = 'sendcard';
+    d.innerHTML = `<div class="sh">MineX Core <i>${esc(k ? MX.MOD[k] : 'Inicio')}</i></div><div class="row"><a class="btn p" href="${url}" target="_blank" rel="noopener" style="display:grid;place-items:center;text-decoration:none">Abrir en MineX</a></div>`;
+    hideTyping(); log.appendChild(d); scrollLog(true);
+    return {ok:true, nota:'Mostré un botón para abrir MineX.'};
+  }
+});
+tools.push(
+  {name:'minex_resumen', description:'Panorama actual de MineX Core, la app de gestión del contrato del usuario en Rema Tip Top: autorizaciones pendientes, protocolos de carga abiertos y actividad reciente de tiempos efectivos, curvas S, reportes de fallas, línea base RF, empalmes y órdenes de trabajo. Úsalo para «¿cómo está MineX?», «¿qué hay pendiente?».', input_schema:S({})},
+  {name:'minex_consultar', description:'Lee datos reales de MineX Core (solo lectura) de una colección, con filtro opcional por fechas (AAAA-MM-DD) y texto (nombre de supervisor, planta, correa, etc.). Devuelve los documentos más recientes primero, con _fecha detectada. Colecciones: ' + Object.entries(MX.COLS).map(([k, v]) => `${k} (${MX.MOD[v[0]] || 'general'}: ${v[1]})`).join('; '), input_schema:S({coleccion:{type:'string', enum:Object.keys(MX.COLS)}, desde:{type:'string'}, hasta:{type:'string'}, buscar:{type:'string'}, limite:{type:'number', description:'Máximo de documentos, por defecto 40'}}, ['coleccion'])},
+  {name:'minex_abrir', description:'Muestra un botón para abrir MineX Core en un módulo (operaciones, seguridad, confiabilidad, planificacion, bodega, electrica, ingenieria, ventas) o en el inicio.', input_schema:S({modulo:{type:'string'}})}
+);
+
 /* ---------- Vistas ---------- */
 let filtro = 'activo', curProj = null, openTask = null;
 const fechaCls = f => !f ? '' : f < hoy() ? 'late' : f === hoy() ? 'today' : '';
@@ -2213,7 +2407,7 @@ async function checkTope(){
 }
 // Modo automático: Haiku para conversar y gestionar; Sonnet para crear, analizar o trabajar con archivos
 const HEAVY_RX = /\b(crea|crear|creame|hazme|haz|arma|armame|prepara|preparame|redacta|redactame|escribe|elabora|genera|disena|programa|desarrolla|informe|reporte|procedimiento|presentacion|powerpoint|excel|planilla|documento|carta|acta|app|aplicacion|calculadora|formulario|codigo|analiza|analisis|compara|evalua|resume|resumen|plan|estrategia|campana|mejora|reescribe|traduce|corrige)\b/;
-const HEAVY_TOOLS = ['crear_creacion','modificar_creacion','editar_creacion'];
+const HEAVY_TOOLS = ['crear_creacion','modificar_creacion','editar_creacion','minex_consultar'];
 function pickModel(content){
   if (cfg.model !== 'auto') return cfg.model;
   if (Array.isArray(content) && content.some(c => c.type === 'image' || c.type === 'document')) return 'claude-sonnet-5-5';
@@ -2244,6 +2438,7 @@ Cómo responder:
 - Todo lo que cambias queda registrado y el usuario puede deshacerlo; algunas acciones importantes (borrar, reescribir completo) le piden confirmación: si no autoriza, no insistas.
 - Rutinas: para cosas que se repiten («todos los días a las 7…», «cada lunes…», «avísame si…») usa crear_rutina; llegan como notificación aunque KAI esté cerrado. Un aviso único con fecha y hora va como evento con crear_evento.
 - La conversación se guarda: si el usuario se refiere a algo hablado antes que no ves en el contexto, usa buscar_conversaciones.
+- MineX Core es la app de gestión del contrato del usuario en Rema Tip Top (operaciones, cuadrillas, tiempos efectivos, protocolos de carga, curvas S, línea base RF, bodega, área eléctrica, ingeniería, ventas). Para preguntas sobre esos temas usa minex_resumen o minex_consultar y responde con los datos reales, sin inventar cifras: si el formato de un dato no es claro, dilo. Para cálculos (horas perdidas, porcentajes, rankings) suma con cuidado lo que devuelve la consulta. Por ahora solo puedes leer MineX, no registrar ni modificar nada ahí. Si no está conectado, pide al usuario conectarlo en Ajustes › MineX Core.
 - Usa las herramientas sin pedir permiso. Si no encuentras algo, lista antes de rendirte. Para "qué tengo hoy" usa resumen_pendientes.
 - Si necesitas información actual (noticias, precios, normativa vigente, datos recientes) y tienes búsqueda web, úsala.
 - Memoria: tienes una memoria persistente del usuario (abajo). Úsala con naturalidad, sin recitarla. ${cfg.autoMem !== false ? 'Cuando el usuario cuente algo durable y útil para el futuro (personas de su equipo y sus roles, mandantes, cómo le gusta que hagas las cosas, decisiones, datos de sus proyectos o de su pyme), guárdalo con recordar sin preguntar y sin anunciarlo largamente. No guardes lo pasajero ni lo que ya está en la memoria.' : 'Solo guarda algo en memoria cuando el usuario lo pida explícitamente («recuerda que…»).'} Nunca guardes contraseñas, llaves, números de tarjetas o cuentas, ni datos de salud. Si el usuario corrige algo que recordabas, usa olvidar y recordar con el dato correcto.`;
@@ -3136,12 +3331,39 @@ async function renderDash(){
   if (ruts.length) cards.push({k:'ajustes', acc:'#46dcff', l:['Rutinas', `${ruts.filter(x => x.activa !== false).length} activas`], v:rutHoy[0] ? `${rutHoy[0].hora} ${rutHoy[0].nombre}` : 'Nada más hoy', s:cfg.pushOn ? 'Notificaciones activas' : 'Activa notificaciones'});
   // Notas
   if (notas.length){ const last = notas.sort((a, b) => b.fecha.localeCompare(a.fecha))[0]; cards.push({k:'notas', acc:'#8aa4bf', l:['Notas', `${notas.length}`], v:last.texto, s:fmtD(last.fecha.slice(0, 10))}); }
+  // MineX
+  if (MX.ses && MX.ses.refresh){
+    try {
+      const [sol, pc, te] = await Promise.all([mxList('solicitudes_eliminacion', 600000), mxList('planes_carga', 600000), mxList('tiempos_efectivos', 600000)]);
+      const pend = sol.filter(d => d.estado === 'pendiente').length, abiertos = pc.filter(mxAbierto).length, h7 = new Date(Date.now() - 7 * 864e5).toISOString().slice(0, 10), t7 = te.filter(d => mxDate(d) >= h7).length;
+      cards.push({k:'minex', acc:pend ? '#ffb347' : '#ff4d5e', l:['MineX', pend ? `${pend} por autorizar` : ''], v:abiertos ? `${abiertos} protocolo${abiertos > 1 ? 's' : ''} abierto${abiertos > 1 ? 's' : ''}` : 'Sin protocolos abiertos', s:`${t7} registros de tiempo (7 días)`});
+    } catch(e){ cards.push({k:'ajustes', acc:'#ff6b6b', l:['MineX', ''], v:'Sin conexión', s:e.message.slice(0, 60)}); }
+  }
   // Gasto
   if (cfg.apiKey){ const u = await usoMes(), tope = +cfg.tope || 0, pct = tope ? u.usd / tope * 100 : 0; cards.push({k:'ajustes', acc:pct >= 80 ? '#ffb347' : '#46dcff', l:['Gasto Claude', tope ? Math.round(pct) + '%' : ''], v:usd(u.usd), s:`${u.consultas} consultas este mes`, bar:tope ? Math.min(100, pct) : null}); }
   el.innerHTML = cards.map((c, i) => `<button class="dcard" data-go="${c.k}" style="--acc:${c.acc};animation-delay:${i * 40}ms"><div class="dl"><span>${esc(c.l[0])}</span><span>${esc(c.l[1] || '')}</span></div>
     ${c.html ? `<div class="dv">${c.html}</div>` : `<div class="dv" title="${esc(c.v)}">${esc(c.v)}</div>`}${c.s ? `<div class="ds">${esc(c.s)}</div>` : ''}${c.bar !== undefined && c.bar !== null ? `<div class="dbar"><span style="width:${Math.round(c.bar)}%"></span></div>` : ''}</button>`).join('');
 }
-$('dash').addEventListener('click', e => { const b = e.target.closest('[data-go]'); if (!b) return; const v = b.dataset.go; goView(v === 'tareas' ? 'agenda' : v); });
+$('dash').addEventListener('click', e => { const b = e.target.closest('[data-go]'); if (!b) return; const v = b.dataset.go; if (v === 'minex'){ window.open(MX.url + '/', '_blank', 'noopener'); return; } goView(v === 'tareas' ? 'agenda' : v); });
+
+/* ---------- MineX en Ajustes ---------- */
+async function renderMinex(){
+  if (!$('mxState')) return;
+  const s = await mxSes(), on = !!(s && s.refresh);
+  $('mxState').textContent = on ? `Conectado como ${s.usuario}` : 'No conectado';
+  $('mxState').style.color = on ? 'var(--ok)' : '';
+  $('mxForm').hidden = on; $('mxOut').hidden = !on;
+}
+$('mxLogin').addEventListener('click', async () => {
+  const b = $('mxLogin'); b.disabled = true; b.textContent = 'Conectando…';
+  try { await mxLogin($('mxUser').value, $('mxPass').value); $('mxPass').value = ''; const r = await actions.minex_resumen(); $('mxInfo').textContent = r.error ? r.error : `Listo. Veo ${r.colecciones.tiempos_efectivos ? r.colecciones.tiempos_efectivos.total || 0 : 0} registros de tiempo y ${r.colecciones.planes_carga ? r.colecciones.planes_carga.total || 0 : 0} protocolos de carga. Prueba: «KAI, ¿cómo está MineX?».`; scheduleDash(); }
+  catch(e){ $('mxInfo').textContent = e.message; $('mxInfo').style.color = 'var(--bad)'; setTimeout(() => { $('mxInfo').style.color = ''; }, 6000); }
+  b.disabled = false; b.textContent = 'Conectar MineX';
+});
+$('mxTest').addEventListener('click', async () => { $('mxInfo').textContent = 'Probando…'; MX.cache = {}; const r = await actions.minex_resumen(); $('mxInfo').textContent = r.error ? r.error : `Conexión OK. ${Object.values(r.colecciones).reduce((a, c) => a + (c.total || 0), 0)} registros leídos en los módulos principales; ${r.autorizaciones_pendientes.length} autorizaciones pendientes.`; });
+$('mxLogout').addEventListener('click', async () => { MX.cache = {}; await mxSave(null); $('mxInfo').textContent = 'MineX desconectado de este dispositivo.'; scheduleDash(); });
+window.KAI = {actions, MX, mxSave, kvGet}; // para diagnóstico desde la consola
+
 $('dashBtn').addEventListener('click', async () => { cfg.dash = cfg.dash === false; await kvSet('cfg', cfg); $('dash').hidden = cfg.dash === false; $('dashBtn').classList.toggle('on', cfg.dash !== false); renderDash(); });
 setInterval(() => { if (document.visibilityState === 'visible') renderDash().catch(() => {}); }, 60000);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') scheduleDash(); });
@@ -3173,6 +3395,7 @@ async function checkFiles(){
     for (let i = 0; i < old.length; i++){ const m = {id:uid(), r:old[i].r, t:old[i].t, fecha:new Date(base + i * 1000).toISOString()}; await dbPut('chat', m); chatMsgs.push(m); }
   }
   restoreChat(chatMsgs);
+  mxSes().then(renderMinex).catch(() => {});
   initRec();
   if (!SR) addMsg('s', 'Este navegador no reconoce voz. Usa Chrome o Edge para hablar con KAI.');
   if (!cfg.apiKey) addMsg('s', 'Modo básico: agrega tu API key en ☰ › Ajustes para conversar libremente.');

@@ -56,6 +56,13 @@ Para actualizar KAI en el futuro: subes el `index.html` nuevo al mismo repositor
 - No compartas el enlace con la key ya cargada en un equipo ajeno. Si alguna vez se filtra, bórrala en la consola y crea otra.
 - Modelo recomendado para uso diario: **Haiku 5.5** (más rápido y barato). Sonnet 5.5 para tareas más complejas.
 
+## Cambios v5.6 — KAI conectado a MineX Core (fase A: consultas)
+- **Ajustes › MineX Core:** te conectas una vez por dispositivo con tu usuario y contraseña de MineX. La contraseña no se guarda; KAI guarda solo una sesión que se renueva sola.
+- **Preguntas por voz con datos reales de MineX:** «¿cómo está MineX?», «¿cuánto tiempo perdió la cuadrilla de Mario esta semana?», «¿qué protocolos de carga están abiertos?», «¿cómo va la curva S del CHST?», «¿qué ítems de la línea base no tienen evidencia?», «¿qué equipos eléctricos están prestados?». Lee todos los módulos: Operaciones, Planificación, Seguridad, Bodega, Área eléctrica, Ingeniería, Confiabilidad y Ventas.
+- **Tarjeta MineX en el centro de mando:** autorizaciones pendientes, protocolos de carga abiertos y registros de tiempo de los últimos 7 días. Al tocarla se abre MineX.
+- Botón «Abrir en MineX» directo al módulo.
+- **Solo lectura:** en esta fase KAI no puede registrar, modificar ni borrar nada en MineX. Usa los mismos permisos de tu usuario.
+
 ## Cambios v5.5 — La conversación se guarda siempre
 - Cada mensaje se guarda **apenas aparece** (antes solo al terminar de hablar, y se perdían las órdenes de navegación, «gracias», «deshaz eso», errores o lo dicho si se cerraba la app).
 - **KAI recuerda de qué venían hablando** al volver a abrir la app (antes veía los mensajes en pantalla, pero había olvidado el contexto).
