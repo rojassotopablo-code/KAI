@@ -461,7 +461,7 @@ a{color:var(--cy)}
         <label class="btn" style="display:grid;place-items:center;margin:0;color:var(--ink)">Importar<input type="file" id="impFile" accept=".json" hidden></label>
         <button class="btn" id="clrChat">Borrar conversación</button>
       </div>
-      <p class="note" id="ver">KAI v5.6 · MineX</p>
+      <p class="note" id="ver">KAI v5.7 · Segundo plano</p>
     </div>
   </div>
 </div>
@@ -2479,23 +2479,12 @@ function cleanContent(content){
   return out;
 }
 const WEB_TOOL = {type:'web_search_20250305', name:'web_search', max_uses:3};
-async function callClaude(model, onText){
-  const msgs = history.map(m => m);
-  // marca de caché en el último mensaje: en las vueltas con herramientas se reutiliza la conversación
-  if (msgs.length){ const last = msgs[msgs.length - 1]; const content = typeof last.content === 'string' ? [{type:'text', text:last.content}] : last.content.map(c => ({...c})); const k = content.length - 1; if (content[k] && ['text','tool_result','image','document'].includes(content[k].type)) content[k] = {...content[k], cache_control:{type:'ephemeral'}}; msgs[msgs.length - 1] = {...last, content}; }
-  const r = await fetch('https://api.anthropic.com/v1/messages', {
-    method:'POST',
-    headers:{'content-type':'application/json', 'x-api-key':cfg.apiKey, 'anthropic-version':'2023-06-01', 'anthropic-dangerous-direct-browser-access':'true'},
-    body:JSON.stringify({model, max_tokens:16000, stream:!!onText, system:await systemBlocks(), tools:cfg.web !== false ? [...tools, WEB_TOOL] : tools, messages:msgs})
-  });
-  if (r.ok && !onText){ const j = await r.json(); addUsage(model, j.usage).catch(() => {}); return j; }
-  if (r.ok){
-    // Lectura en vivo (SSE): el texto se muestra y se lee a medida que llega
-    const reader = r.body.getReader(), dec = new TextDecoder(), blocks = []; let pending = '', usage = {}, stop = null;
-    for (;;){
-      const {value, done} = await reader.read(); if (done) break;
-      pending += dec.decode(value, {stream:true});
-      let i;
+// Lector de respuestas en vivo (SSE) de Claude: sirve para la red y para respuestas guardadas en segundo plano
+function sseParser(onText){
+  const blocks = []; let pending = '', usage = {}, stop = null;
+  return {
+    feed(str){
+      pending += str; let i;
       while ((i = pending.indexOf('\n\n')) >= 0){
         const chunk = pending.slice(0, i); pending = pending.slice(i + 2);
         const line = chunk.split('\n').find(l => l.startsWith('data:')); if (!line) continue;
@@ -2511,9 +2500,66 @@ async function callClaude(model, onText){
         else if (d.type === 'message_delta'){ stop = d.delta.stop_reason; usage = {...usage, ...(d.usage || {})}; }
         else if (d.type === 'error'){ const e = new Error((d.error && d.error.message) || 'Error en la respuesta'); e.status = d.error && d.error.type === 'overloaded_error' ? 529 : 500; throw e; }
       }
-    }
-    addUsage(model, usage).catch(() => {});
-    return {content:blocks.filter(Boolean), stop_reason:stop, usage};
+    },
+    done(){ return stop !== null; },
+    result(){ return {content:blocks.filter(Boolean), stop_reason:stop, usage}; }
+  };
+}
+/* ---------- Trabajo en segundo plano ----------
+   Cada consulta a Claude pasa por el service worker (sw.js), que la termina aunque el celular
+   congele o cierre KAI, la guarda y avisa con una notificación. Aquí se recupera. */
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const jobKey = k => `./__job/${k.job}/${k.step}`;
+async function jobCached(k){ try { const c = await caches.open('kai-jobs'); const r = await c.match(jobKey(k)); return r ? await r.text() : null; } catch(_){ return null; } }
+async function waitJob(k, ms){ const t0 = Date.now(); for (;;){ const t = await jobCached(k); if (t) return t; if (Date.now() - t0 > ms) return null; await sleep(1000); } }
+function replayJob(txt, onText){
+  if (onText) onText(null); // reinicia la burbuja en vivo
+  if (!txt.trimStart().startsWith('{')){ const p = sseParser(onText || (() => {})); p.feed(txt + '\n\n'); if (!p.done()) return null; return p.result(); }
+  try { const j = JSON.parse(txt); if (onText) for (const c of j.content || []) if (c.type === 'text') onText(c.text); return j; } catch(_){ return null; }
+}
+async function clearJob(id){
+  await kvSet('job', null).catch(() => {});
+  try { const c = await caches.open('kai-jobs'); for (const r of await c.keys()) if (id && r.url.includes(`/__job/${id}/`)) await c.delete(r); } catch(_){}
+}
+async function callClaude(model, onText, key){
+  if (key && key.tryCache){ const t = await jobCached(key); const rec = t && replayJob(t, onText); if (rec){ addUsage(model, rec.usage).catch(() => {}); return rec; } }
+  const msgs = history.map(m => m);
+  // marca de caché en el último mensaje: en las vueltas con herramientas se reutiliza la conversación
+  if (msgs.length){ const last = msgs[msgs.length - 1]; const content = typeof last.content === 'string' ? [{type:'text', text:last.content}] : last.content.map(c => ({...c})); const k = content.length - 1; if (content[k] && ['text','tool_result','image','document'].includes(content[k].type)) content[k] = {...content[k], cache_control:{type:'ephemeral'}}; msgs[msgs.length - 1] = {...last, content}; }
+  const viaSW = !!(key && 'serviceWorker' in navigator && navigator.serviceWorker.controller);
+  const recover = async () => {
+    // la conexión se cortó (app en segundo plano, pantalla apagada, sin señal): se busca lo que terminó el service worker
+    if (!viaSW) return null;
+    if (!navigator.onLine) await new Promise(r => window.addEventListener('online', r, {once:true}));
+    const t = await waitJob(key, document.visibilityState === 'visible' ? 25000 : 120000);
+    const rec = t && replayJob(t, onText);
+    if (rec){ addUsage(model, rec.usage).catch(() => {}); return rec; }
+    if (key.retry) return null;
+    if (onText) onText(null);
+    return callClaude(model, onText, {...key, step:key.step + 'r', retry:true}); // se vuelve a pedir
+  };
+  let r;
+  try {
+    r = await fetch(viaSW ? `./__claude?job=${encodeURIComponent(key.job)}&step=${encodeURIComponent(key.step)}` : 'https://api.anthropic.com/v1/messages', {
+      method:'POST',
+      headers:{'content-type':'application/json', 'x-api-key':cfg.apiKey, 'anthropic-version':'2023-06-01', 'anthropic-dangerous-direct-browser-access':'true'},
+      body:JSON.stringify({model, max_tokens:16000, stream:!!onText, system:await systemBlocks(), tools:cfg.web !== false ? [...tools, WEB_TOOL] : tools, messages:msgs})
+    });
+  } catch(err){ const rec = await recover(); if (rec) return rec; throw err; }
+  if (r.status === 599){ // el service worker no alcanzó a Claude: sin señal
+    if (document.visibilityState === 'visible' && navigator.onLine && !key.retry){ await sleep(2000); return callClaude(model, onText, {...key, step:key.step + 'r', retry:true}); }
+    throw new Error('Sin conexión');
+  }
+  if (r.ok && !onText){ const j = await r.json(); addUsage(model, j.usage).catch(() => {}); return j; }
+  if (r.ok){
+    // Lectura en vivo: el texto se muestra y se lee a medida que llega
+    const reader = r.body.getReader(), dec = new TextDecoder(), p = sseParser(onText);
+    try { for (;;){ const {value, done} = await reader.read(); if (done) break; p.feed(dec.decode(value, {stream:true})); } }
+    catch(err){ if (err.status) throw err; const rec = await recover(); if (rec) return rec; throw err; }
+    if (!p.done()){ const rec = await recover(); if (rec) return rec; }
+    const res = p.result();
+    addUsage(model, res.usage).catch(() => {});
+    return res;
   }
   let msg = ''; try { msg = (await r.json()).error.message || ''; } catch(_){}
   const e = new Error(msg); e.status = r.status; throw e;
@@ -2610,27 +2656,33 @@ function renderPlan(){
 }
 log.addEventListener('click', e => { if (e.target.closest('[data-stop]')){ stopTask = true; e.target.closest('[data-stop]').textContent = 'Deteniendo…'; } });
 
-async function askClaude(text, retried){ // text: texto o lista de bloques (con adjuntos)
+let jobStep = 0;
+async function askClaude(text, retried, job){ // text: texto o lista de bloques (con adjuntos); job: solicitud pendiente que se retoma
   await checkTope();
-  let model = pickModel(text);
-  if (!retried){ turnId = uid(); stopTask = false; planCard = null; maxSteps = 12; }
+  let model = job ? job.model : pickModel(text), tryCache = !!job;
+  if (job){ turnId = job.id; jobStep = job.step; history = job.history; stopTask = false; planCard = null; maxSteps = 12; }
+  else if (!retried){ turnId = uid(); jobStep = 0; stopTask = false; planCard = null; maxSteps = 12; }
   const start = history.length;
-  history.push({role:'user', content:text});
+  if (!job) history.push({role:'user', content:text});
   try {
     for (let step = 0; step < maxSteps; step++){
       if (stopTask){ history.push({role:'user', content:'(El usuario detuvo la tarea.)'}); history.push({role:'assistant', content:[{type:'text', text:'Tarea detenida.'}]}); if (planCard){ planCard.fin = true; planCard.detenida = true; renderPlan(); } return 'Detuve la tarea. Lo que alcancé a hacer quedó guardado y lo puedes deshacer con el botón de abajo.'; }
       if (step > 0) await checkTope();
       trimHistory();
-      let live = null, rafPending = false; lastLive = null;
+      let live = null, rafPending = false, quiet = false; lastLive = null;
       const paint = () => { rafPending = false; if (live){ live.innerHTML = renderMD(live.dataset.raw); scrollLog(); } };
       const onText = t => {
+        if (t === null){ quiet = true; if (live) live.dataset.raw = ''; return; } // respuesta recuperada: se vuelve a pintar sin repetir la voz
         if (!live){ hideTyping(); live = addMsg('a', ''); live.classList.add('live'); live.dataset.raw = ''; setState('speaking'); }
         live.dataset.raw += t; if (!rafPending){ rafPending = true; requestAnimationFrame(paint); }
-        streamSpeechFeed(t);
+        if (!quiet) streamSpeechFeed(t);
       };
-      let data = await callClaude(model, onText);
+      await kvSet('job', {id:turnId, step:jobStep, model, history, ts:Date.now()}); // si KAI se cierra, se retoma desde aquí
+      let data = await callClaude(model, onText, {job:turnId, step:String(jobStep), tryCache});
+      tryCache = false;
       // si Haiku decide crear o reescribir un entregable, ese paso lo hace Sonnet para mejor calidad
-      if (cfg.model === 'auto' && model === 'claude-haiku-5-5' && (data.content || []).some(c => c.type === 'tool_use' && HEAVY_TOOLS.includes(c.name))){ model = 'claude-sonnet-5-5'; if (live){ live.remove(); live = null; } data = await callClaude(model, onText); }
+      if (cfg.model === 'auto' && model === 'claude-haiku-5-5' && (data.content || []).some(c => c.type === 'tool_use' && HEAVY_TOOLS.includes(c.name))){ model = 'claude-sonnet-5-5'; if (live){ live.remove(); live = null; } data = await callClaude(model, onText, {job:turnId, step:jobStep + 's'}); }
+      jobStep++;
       if (live){ streamSpeechFeed('\n'); paint(); live.classList.remove('live'); lastLive = live; if (!live.dataset.raw.trim()){ live.remove(); lastLive = null; } else persistMsg(live); }
       const content = cleanContent(data.content);
       if (data.stop_reason === 'pause_turn'){ if (content.length) history.push({role:'assistant', content}); continue; } // búsqueda web larga: continuar
@@ -2668,12 +2720,13 @@ async function askClaude(text, retried){ // text: texto o lista de bloques (con 
     compactHistory();
     return 'Hice varias acciones; revisa en pantalla.';
   } catch(e){
+    if (!e.status && (document.visibilityState === 'hidden' || !navigator.onLine)){ const p = new Error('pausada'); p.pausada = true; throw p; } // se retoma al volver
     history.length = start;
     if (e.status === 400 && cfg.web !== false && /web_search|server.?tool|tool.*type|tools\.\d+/i.test(e.message || '')){
       cfg.web = false; await kvSet('cfg', cfg); // la búsqueda web no está disponible en esta cuenta: se desactiva sola
-      return askClaude(text, retried);
+      return askClaude(text, retried, job && {...job, history, step:jobStep});
     }
-    if (e.status === 400 && !retried && history.length){ history = []; return askClaude(text, true); }
+    if (e.status === 400 && !retried && !job && history.length){ history = []; return askClaude(text, true); }
     throw new Error(friendly(e));
   }
 }
@@ -2837,19 +2890,25 @@ async function handle(text){
   if (!wakeOn) stopRec();
   busy = true; const um = addMsg('u', text);
   if (atts.length){ um.insertAdjacentHTML('afterbegin', `<div class="thumbs">${atts.map(a => a.thumb ? `<img src="${a.thumb}" alt="">` : `<span class="fn">📎 ${esc(a.name)}</span>`).join('')}</div>`); pendingAtts = []; renderAtts(); }
+  await runTurn(() => cfg.apiKey ? askClaude(atts.length ? [...attBlocks(atts), {type:'text', text}] : text) : localCommand(text), atts);
+}
+// Ejecuta una solicitud y muestra/lee la respuesta (también para retomar una que quedó pendiente)
+async function runTurn(fn, atts = []){
   showTyping(); setState('thinking', 'Pensando…'); vStatus('Pensando…');
   const t0 = Date.now(), tick = setInterval(() => { const s = Math.round((Date.now() - t0) / 1000); if (s >= 3){ hint.textContent = `Pensando… ${s} s`; if (vCur && /^Pensando|^⚙/.test($('vMsg').textContent)) vStatus(`Pensando… ${s} s`); } }, 1000);
   let reply; lastLive = null; streamSpeechStart();
   try {
     if (atts.length && !cfg.apiKey) throw new Error('Para analizar fotos y archivos necesito tu API key en Ajustes.');
-    reply = cfg.apiKey ? await askClaude(atts.length ? [...attBlocks(atts), {type:'text', text}] : text) : await localCommand(text);
+    reply = await fn();
   }
   catch(err){
+    if (err.pausada){ clearInterval(tick); busy = false; hideTyping(); SPK.on = false; SPK.ended = true; checkSpeechIdle(); addMsg('s', 'Se cortó la conexión. Tu solicitud quedó guardada: la termino apenas vuelvas a KAI o vuelva internet.'); setState(wakeOn ? 'listening' : 'idle'); return; }
+    clearJob(turnId);
     const msg = err.message || 'Algo falló.';
     clearInterval(tick); addMsg('e', msg); busy = false; SPK.on = false; SPK.ended = true; checkSpeechIdle();
     setState(wakeOn ? 'listening' : 'idle', 'Algo falló'); await speak(msg); return;
   }
-  clearInterval(tick); busy = false;
+  clearInterval(tick); busy = false; clearJob(turnId);
   hideTyping();
   const myTurn = turnId, nAct = myTurn ? (await dbAll('actividad')).filter(e => e.turno === myTurn && !e.deshecho).length : 0;
   const streamed = lastLive && lastLive.isConnected;
@@ -2863,6 +2922,19 @@ async function handle(text){
   if (!speaking && !armed) setState(wakeOn ? 'listening' : 'idle', wakeOn ? `Di «${cfg.wake}» cuando me necesites` : 'Toca el orbe para hablar');
   // (cada mensaje ya se guardó al aparecer)
 }
+
+// Retoma una solicitud que quedó a medias (KAI se cerró, el celular la congeló o se cortó internet)
+async function resumeJob(){
+  if (busy || !db || !cfg.apiKey) return;
+  const job = await kvGet('job', null);
+  if (!job || !job.history || !job.history.length) return;
+  if (Date.now() - job.ts > 6 * 3600e3){ await clearJob(job.id); return; } // muy antigua: se descarta
+  if (!navigator.onLine) return;
+  busy = true; addMsg('s', '↻ Retomando tu solicitud pendiente…');
+  await runTurn(() => askClaude(null, false, job));
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') setTimeout(() => resumeJob().catch(() => {}), 800); });
+window.addEventListener('online', () => setTimeout(() => resumeJob().catch(() => {}), 1500));
 
 function restoreChat(chatMsgs){
   const show = chatMsgs.slice(-60);
@@ -3396,6 +3468,7 @@ async function checkFiles(){
   }
   restoreChat(chatMsgs);
   mxSes().then(renderMinex).catch(() => {});
+  setTimeout(() => resumeJob().catch(() => {}), 1500);
   initRec();
   if (!SR) addMsg('s', 'Este navegador no reconoce voz. Usa Chrome o Edge para hablar con KAI.');
   if (!cfg.apiKey) addMsg('s', 'Modo básico: agrega tu API key en ☰ › Ajustes para conversar libremente.');

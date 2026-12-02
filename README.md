@@ -56,6 +56,13 @@ Para actualizar KAI en el futuro: subes el `index.html` nuevo al mismo repositor
 - No compartas el enlace con la key ya cargada en un equipo ajeno. Si alguna vez se filtra, bórrala en la consola y crea otra.
 - Modelo recomendado para uso diario: **Haiku 5.5** (más rápido y barato). Sonnet 5.5 para tareas más complejas.
 
+## Cambios v5.7 — KAI termina lo que le pides aunque salgas de la app
+- **Trabajo en segundo plano:** cada consulta a Claude pasa por el service worker de KAI, que la termina aunque cambies de app, apagues la pantalla o el celular congele KAI. La respuesta queda guardada.
+- **Aviso al terminar:** si no estás mirando KAI, llega una notificación con el comienzo de la respuesta. Si la solicitud tenía más pasos (crear un documento, agendar, consultar MineX), el aviso dice «toca para que la termine».
+- **Retoma sola:** al volver a KAI, o al reabrirla si se cerró, sigue la solicitud desde el paso donde quedó, sin volver a pedirla a Claude ni repetir acciones ya hechas. Aparece «↻ Retomando tu solicitud pendiente…».
+- **Sin señal:** si se corta internet, la solicitud queda guardada y se completa apenas vuelve la conexión.
+- Las solicitudes pendientes de más de 6 horas se descartan.
+
 ## Cambios v5.6 — KAI conectado a MineX Core (fase A: consultas)
 - **Ajustes › MineX Core:** te conectas una vez por dispositivo con tu usuario y contraseña de MineX. La contraseña no se guarda; KAI guarda solo una sesión que se renueva sola.
 - **Preguntas por voz con datos reales de MineX:** «¿cómo está MineX?», «¿cuánto tiempo perdió la cuadrilla de Mario esta semana?», «¿qué protocolos de carga están abiertos?», «¿cómo va la curva S del CHST?», «¿qué ítems de la línea base no tienen evidencia?», «¿qué equipos eléctricos están prestados?». Lee todos los módulos: Operaciones, Planificación, Seguridad, Bodega, Área eléctrica, Ingeniería, Confiabilidad y Ventas.
