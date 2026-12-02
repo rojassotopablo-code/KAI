@@ -86,6 +86,29 @@ header{display:flex;align-items:center;gap:12px;padding:14px 0}
 .mic svg{width:24px;height:24px;stroke:currentColor;fill:none;stroke-width:2}
 .mic.rec{background:var(--warn)}
 
+/* ===== Escritorio (PC): orbe y centro de mando a la izquierda, conversación a la derecha ===== */
+@media (min-width:1000px){
+  .app{max-width:1480px;display:grid;grid-template-columns:330px minmax(0,1fr);grid-template-rows:auto auto minmax(0,1fr) auto auto;column-gap:32px;padding:0 32px}
+  header{grid-column:1/-1;grid-row:1;border-bottom:1px solid #16293f;margin-bottom:12px}
+  .stage,.app.chat .stage{grid-column:1;grid-row:2;padding:6px 0 10px}
+  .orb,.app.chat .orb{width:190px}
+  .hint,.app.chat .hint{font-size:16px;min-height:24px}
+  .dash{grid-column:1;grid-row:3/6;display:grid;grid-template-columns:1fr 1fr;align-content:start;gap:10px;overflow-y:auto;overflow-x:hidden;padding:4px 6px 18px 2px;scroll-snap-type:none;scrollbar-width:thin;scrollbar-color:#1f3a5c transparent}
+  .dash::-webkit-scrollbar{display:block;width:6px}.dash::-webkit-scrollbar-thumb{background:#1f3a5c;border-radius:9px}
+  .dcard{min-width:0;max-width:none;padding:11px 13px}
+  .dcard:hover{border-color:#2d5a86;background:linear-gradient(160deg,rgba(70,220,255,.16),rgba(15,29,48,.95) 55%)}
+  .dcard .dv{font-size:19px}
+  .log{grid-column:2;grid-row:2/4;padding:8px 14px 16px 4px;scrollbar-width:thin;scrollbar-color:#1f3a5c transparent}
+  .log::-webkit-scrollbar{width:8px}.log::-webkit-scrollbar-thumb{background:#1f3a5c;border-radius:9px}
+  .msg{max-width:min(78%,820px)}
+  .msg.a{line-height:1.6}
+  .atts{grid-column:2;grid-row:4}
+  .bar{grid-column:2;grid-row:5;padding-bottom:18px}
+  .tobot{right:48px;bottom:96px}
+}
+@media (min-width:1000px) and (max-height:700px){ .orb,.app.chat .orb{width:130px} }
+/* En pantallas con mouse, la fila del centro de mando se desplaza con la rueda y muestra su barra */
+@media (pointer:fine) and (max-width:999px){ .dash{scrollbar-width:thin;scrollbar-color:#1f3a5c transparent}.dash::-webkit-scrollbar{display:block;height:6px}.dash::-webkit-scrollbar-thumb{background:#1f3a5c;border-radius:9px} }
 /* Panel lateral */
 .drawer{position:fixed;inset:0;background:#000a;display:none;z-index:10}
 .drawer.open{display:block}
@@ -188,7 +211,7 @@ a{color:var(--cy)}
 .vbody.doc .md{max-width:760px;margin:0 auto;font-size:16px;line-height:1.6}
 .vbody.doc .md h1{font-size:26px}.vbody.doc .md h2{font-size:21px}.vbody.doc .md h3{font-size:17px}
 .vbody.doc .md code,.vbody.doc .md pre{background:#f1f3f5;color:#111}.vbody.doc .md th,.vbody.doc .md td{border-color:#ccc}.vbody.doc .md a{color:#0a66c2}
-.vbody.app{padding:0}.vbody.app iframe{width:100%;height:100%;border:0;background:#fff}
+.vbody.vapp{padding:0}.vbody.vapp iframe{width:100%;height:100%;border:0;background:#fff}
 .vbody pre.code{margin:0;font-size:13px;white-space:pre;color:var(--ink)}
 .slide{min-height:100%;display:flex;flex-direction:column;justify-content:center;max-width:900px;margin:0 auto;font-size:clamp(18px,2.6vw,26px)}
 .slide h1{font-size:clamp(30px,5vw,52px);font-family:Rajdhani,sans-serif;color:var(--cy)}.slide h2{font-size:clamp(24px,4vw,40px);font-family:Rajdhani,sans-serif;color:var(--cy)}
@@ -461,7 +484,7 @@ a{color:var(--cy)}
         <label class="btn" style="display:grid;place-items:center;margin:0;color:var(--ink)">Importar<input type="file" id="impFile" accept=".json" hidden></label>
         <button class="btn" id="clrChat">Borrar conversación</button>
       </div>
-      <p class="note" id="ver">KAI v5.7 · Segundo plano</p>
+      <p class="note" id="ver">KAI v5.8 · Escritorio</p>
     </div>
   </div>
 </div>
@@ -1940,7 +1963,7 @@ async function openViewer(id){
   $('viewer').classList.add('open'); $('drawer').classList.remove('open');
   $('vTitle').textContent = c.titulo; $('vTipo').textContent = TIPOS[c.tipo] || c.tipo;
   if (vCur !== id) vSheet = 0;
-  const vb = $('vBody'); vb.className = 'vbody' + (['documento','tabla','excel'].includes(c.tipo) ? ' doc' : c.tipo === 'app' ? ' app' : '');
+  const vb = $('vBody'); vb.className = 'vbody' + (['documento','tabla','excel'].includes(c.tipo) ? ' doc' : c.tipo === 'app' ? ' vapp' : '');
   const btn = (act, label) => `<button class="btn sm" data-v="${act}">${label}</button>`;
   const pbtn = (act, label) => `<button class="btn sm p" data-v="${act}">${label}</button>`;
   $('vTools').innerHTML = [
@@ -1953,7 +1976,8 @@ async function openViewer(id){
     c.versiones && c.versiones.length ? btn('undo', 'Deshacer último cambio') : '', btn('del', 'Eliminar')].join('');
   if (c.tipo === 'app'){
     vb.innerHTML = ''; const f = document.createElement('iframe');
-    f.setAttribute('sandbox', 'allow-scripts allow-forms allow-modals allow-popups allow-downloads'); f.srcdoc = c.contenido; vb.appendChild(f);
+    f.setAttribute('sandbox', 'allow-scripts allow-forms allow-modals allow-popups allow-downloads'); f.srcdoc = c.contenido + (cfg.appAncho !== false ? WIDEN_JS : ''); vb.appendChild(f);
+    if (innerWidth >= 900) $('vTools').insertAdjacentHTML('beforeend', btn('ancho', cfg.appAncho !== false ? '📱 Vista celular' : '🖥 Ancho completo') + btn('adaptar', '✨ Rediseñar para PC'));
   } else if (c.tipo === 'presentacion'){
     const sl = slidesOf(c.contenido); vSlide = Math.min(vSlide, sl.length - 1);
     vb.innerHTML = `<div class="slide md">${renderMD(sl[vSlide] || '')}</div>`;
@@ -1963,6 +1987,8 @@ async function openViewer(id){
   else if (c.tipo === 'codigo') vb.innerHTML = `<pre class="code">${esc(c.contenido)}</pre>`;
   else vb.innerHTML = `<div class="md">${renderMD(c.contenido)}</div>`;
 }
+// Apps hechas con ancho de celular: en PC se ensancha su contenedor principal (se puede volver a la vista celular)
+const WIDEN_JS = `<script>(function(){function w(){if(innerWidth<900)return;var L=[document.documentElement,document.body];for(var i=0;i<document.body.children.length;i++){var c=document.body.children[i];L.push(c);for(var j=0;j<c.children.length;j++)L.push(c.children[j]);}L.forEach(function(e){if(!e||/^(SCRIPT|STYLE)$/.test(e.tagName))return;var m=parseFloat(getComputedStyle(e).maxWidth);if(m&&m<=700){e.style.setProperty('max-width','min(1200px,96vw)','important');}});}if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',w);else w();addEventListener('load',w);})();<\/script>`;
 function closeViewer(){ $('viewer').classList.remove('open'); vCur = null; $('vMsg').textContent = ''; }
 function download(name, type, data){
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([data], {type:type + ';charset=utf-8'})); a.download = name;
@@ -2425,7 +2451,7 @@ Cómo responder:
 - Si la pregunta pide explicación, comparación o pasos, responde completo y bien estructurado (puedes usar Markdown); solo el comienzo se lee en voz alta.
 - Cuando el resultado sea algo para usar, guardar, imprimir o compartir (procedimiento, informe, carta, correo largo, acta, plan, checklist, presentación, planilla, app, calculadora, formulario o código de más de 10 líneas), créalo con crear_creacion y no lo pegues en el chat. Hazlo completo y de calidad profesional en el primer intento, sin pedir detalles: asume lo razonable y menciona en una frase qué supusiste.
 - Para cambiar algo ya creado: usa leer_creacion y luego, si el cambio es puntual (agregar o quitar una sección, corregir datos), editar_creacion, que es mucho más rápido; usa modificar_creacion con el contenido COMPLETO solo para reescrituras grandes ("hazlo más corto", "tradúcelo", "cambia todo el formato"). Si no dice cuál, es la que está abierta o la más reciente.
-- Apps: un único archivo HTML completo, autocontenido, responsive, en español, con buen diseño; puede usar librerías de cdnjs o jsdelivr. Debe funcionar sola, sin servidor.
+- Apps: un único archivo HTML completo, autocontenido, responsive, en español, con buen diseño; puede usar librerías de cdnjs o jsdelivr. Debe funcionar sola, sin servidor. El usuario la usa en celular y en PC: en celular una columna; en pantallas anchas (≥900 px) aprovecha el ancho con un contenedor de hasta 1200 px, tarjetas e indicadores en grilla de varias columnas, pestañas en fila y tablas completas. Nunca limites el ancho de toda la app a tamaño de celular.
 - Presentaciones (y cuando pidan un PowerPoint): tipo presentacion, Markdown con diapositivas separadas por ---, portada con «# Título» y subtítulo, luego «## Título» con 3 a 6 viñetas cortas, tablas cuando ayuden y «Notas: …» con lo que debe decir el presentador. KAI la descarga como .pptx.
 - Planillas, presupuestos, cubicaciones, programas, registros o cuando pidan un Excel: tipo excel con JSON válido, fórmulas reales para totales y cálculos (no números calculados a mano), formatos correctos y varias hojas si ayuda (por ejemplo Datos y Resumen).
 - Proyectos: para "arma un plan" crea el proyecto con 6 a 15 tareas con fechas y prioridad. Agenda: reuniones y citas con hora van al calendario con crear_evento; trabajos con plazo son tareas de un proyecto.
@@ -3035,6 +3061,8 @@ $('vTools').addEventListener('click', async e => {
   if (act === 'sheet'){ vSheet = +b.dataset.i; openViewer(c.id); }
   if (act === 'print') printHTML(printable(c));
   if (act === 'reload') openViewer(c.id);
+  if (act === 'ancho'){ cfg.appAncho = cfg.appAncho === false; await kvSet('cfg', cfg); openViewer(c.id); }
+  if (act === 'adaptar'){ b.disabled = true; b.textContent = 'Rediseñando…'; handle('Rediseña esta app para que en PC aproveche toda la pantalla: contenedor de hasta 1200 px, indicadores y tarjetas en grilla de varias columnas, pestañas en fila, tablas completas y formularios en dos columnas cuando quepan. En celular debe seguir viéndose en una columna. No cambies las funciones ni los datos guardados.'); }
   if (act === 'prev'){ vSlide = Math.max(0, vSlide - 1); openViewer(c.id); }
   if (act === 'next'){ vSlide = Math.min(slidesOf(c.contenido).length - 1, vSlide + 1); openViewer(c.id); }
   if (act === 'undo' && c.versiones.length){ const v = c.versiones.pop(); c.contenido = v.contenido; c.actualizado = new Date().toISOString(); await dbPut('creaciones', c); openViewer(c.id); }
@@ -3416,6 +3444,7 @@ async function renderDash(){
   el.innerHTML = cards.map((c, i) => `<button class="dcard" data-go="${c.k}" style="--acc:${c.acc};animation-delay:${i * 40}ms"><div class="dl"><span>${esc(c.l[0])}</span><span>${esc(c.l[1] || '')}</span></div>
     ${c.html ? `<div class="dv">${c.html}</div>` : `<div class="dv" title="${esc(c.v)}">${esc(c.v)}</div>`}${c.s ? `<div class="ds">${esc(c.s)}</div>` : ''}${c.bar !== undefined && c.bar !== null ? `<div class="dbar"><span style="width:${Math.round(c.bar)}%"></span></div>` : ''}</button>`).join('');
 }
+$('dash').addEventListener('wheel', e => { const d = $('dash'); if (getComputedStyle(d).display === 'flex' && d.scrollWidth > d.clientWidth && Math.abs(e.deltaY) > Math.abs(e.deltaX)){ d.scrollLeft += e.deltaY; e.preventDefault(); } }, {passive:false});
 $('dash').addEventListener('click', e => { const b = e.target.closest('[data-go]'); if (!b) return; const v = b.dataset.go; if (v === 'minex'){ window.open(MX.url + '/', '_blank', 'noopener'); return; } goView(v === 'tareas' ? 'agenda' : v); });
 
 /* ---------- MineX en Ajustes ---------- */

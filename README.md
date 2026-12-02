@@ -56,6 +56,12 @@ Para actualizar KAI en el futuro: subes el `index.html` nuevo al mismo repositor
 - No compartas el enlace con la key ya cargada en un equipo ajeno. Si alguna vez se filtra, bórrala en la consola y crea otra.
 - Modelo recomendado para uso diario: **Haiku 5.5** (más rápido y barato). Sonnet 5.5 para tareas más complejas.
 
+## Cambios v5.8 — Interfaz de escritorio
+- **En el PC, KAI usa toda la pantalla:** orbe y centro de mando en una columna a la izquierda (tarjetas en grilla de dos columnas, sin desplazamiento lateral) y la conversación a la derecha, con burbujas de ancho cómodo y barras de desplazamiento finas. En el celular se ve igual que antes.
+- **Corregido: las apps creadas se veían angostas en el PC.** El visor de creaciones quedaba limitado por un choque de estilos; ahora la app ocupa todo el ancho.
+- **Apps hechas para celular:** en el PC se ensanchan solas. Botones «📱 Vista celular / 🖥 Ancho completo» y «✨ Rediseñar para PC» (KAI la rehace con grilla de varias columnas sin tocar sus datos). Las apps nuevas ya se crean adaptadas a celular y PC.
+- En pantallas medianas con mouse, la fila de tarjetas se desplaza con la rueda.
+
 ## Cambios v5.7 — KAI termina lo que le pides aunque salgas de la app
 - **Trabajo en segundo plano:** cada consulta a Claude pasa por el service worker de KAI, que la termina aunque cambies de app, apagues la pantalla o el celular congele KAI. La respuesta queda guardada.
 - **Aviso al terminar:** si no estás mirando KAI, llega una notificación con el comienzo de la respuesta. Si la solicitud tenía más pasos (crear un documento, agendar, consultar MineX), el aviso dice «toca para que la termine».
