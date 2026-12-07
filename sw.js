@@ -1,5 +1,5 @@
 // KAI — service worker: deja la app disponible sin conexión.
-const CACHE = 'kai-v29';
+const CACHE = 'kai-v30';
 const JOBS = 'kai-jobs'; // respuestas de Claude terminadas en segundo plano
 const FILES = ['./', './index.html', './manifest.webmanifest', './icon-192.png', './icon-512.png', './lib/xlsx.bundle.js', './lib/pptxgen.bundle.js'];
 

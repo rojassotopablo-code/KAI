@@ -35,6 +35,7 @@ header{display:flex;align-items:center;gap:12px;padding:14px 0}
 .ib svg{width:22px;height:22px;stroke:currentColor;fill:none;stroke-width:1.8}
 .ib.inst{background:var(--cy);color:#04202c;border-color:var(--cy)}
 .ib.on{border-color:var(--cy);color:var(--cy);box-shadow:0 0 14px #46dcff55}
+#wakeBtn{position:relative}#wakeBtn.off{color:var(--mute)}#wakeBtn.off::after{content:'';position:absolute;left:9px;right:9px;top:50%;height:2px;background:var(--bad);transform:rotate(-40deg);border-radius:2px}
 
 /* Orbe */
 .stage{display:grid;place-items:center;padding:8px 0 4px;flex:none;transition:padding .3s}
@@ -271,7 +272,7 @@ a{color:var(--cy)}
     <button class="ib on" id="dashBtn" title="Centro de mando" aria-label="Mostrar u ocultar el centro de mando">
       <svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></svg>
     </button>
-    <button class="ib" id="wakeBtn" title="Escucha continua (palabra de activación)" aria-label="Escucha continua">
+    <button class="ib" id="wakeBtn" title="Micrófono" aria-label="Micrófono">
       <svg viewBox="0 0 24 24"><path d="M2 12h2M6 8v8M10 5v14M14 8v8M18 10v4M22 12h-2"/></svg>
     </button>
     <button class="ib" id="menuBtn" aria-label="Proyectos, notas y ajustes">
@@ -391,7 +392,7 @@ a{color:var(--cy)}
       <label class="chk"><input type="checkbox" id="web"> Permitir búsquedas en internet (información actual)</label>
       <label class="chk"><input type="checkbox" id="mute"> Silenciar respuestas habladas</label>
       <div class="row"><button class="btn" id="notifBtn" type="button">Activar avisos de eventos</button></div>
-      <label class="chk"><input type="checkbox" id="autoWake"> Activar escucha continua al abrir</label>
+      <label class="chk"><input type="checkbox" id="autoWake"> Al abrir KAI, empezar a escucharme (sin decir «KAI»)</label>
 
       <div class="row">
         <button class="btn p" id="saveCfg">Guardar</button>
@@ -484,7 +485,7 @@ a{color:var(--cy)}
         <label class="btn" style="display:grid;place-items:center;margin:0;color:var(--ink)">Importar<input type="file" id="impFile" accept=".json" hidden></label>
         <button class="btn" id="clrChat">Borrar conversación</button>
       </div>
-      <p class="note" id="ver">KAI v5.8 · Escritorio</p>
+      <p class="note" id="ver">KAI v5.9 · Micrófono</p>
     </div>
   </div>
 </div>
@@ -545,6 +546,7 @@ const cfg = {convSeg:15, web:true, pausa:1.5, wakeAlt:[], followUp:'siempre', ap
 async function loadCfg(){ Object.assign(cfg, await kvGet('cfg', {})); if (norm(cfg.wake) === 'jarvis') cfg.wake = 'kai';
   if (!cfg.v3){ cfg.v3 = true; if (+cfg.pausa === 2) cfg.pausa = 1.5; if (+cfg.rate === 1) cfg.rate = 1.1; if (cfg.web === undefined) cfg.web = true; }
   if (!cfg.v33){ cfg.v33 = true; if (cfg.followUp === 'pregunta') cfg.followUp = 'siempre'; }
+  if (!cfg.v59){ cfg.v59 = true; cfg.autoWake = true; } // desde v5.9 KAI empieza a escuchar al abrir
   if (!cfg.v42){ cfg.v42 = true; if (cfg.model === 'claude-sonnet-5-5') cfg.model = 'auto'; if (cfg.tope === undefined) cfg.tope = 20; if (cfg.autoMem === undefined) cfg.autoMem = true; } }
 function fillCfg(){
   if ($('confirmar')) $('confirmar').value = cfg.confirmar || 'importantes';
@@ -777,7 +779,7 @@ function speak(text){
     let finished = false;
     // Seguro: si el navegador nunca avisa que terminó de hablar, KAI se libera solo
     const guard = setTimeout(() => { try { speechSynthesis.cancel(); } catch(_){} done(); }, 4000 + say.length * 110 / (+cfg.rate || 1));
-    const done = () => { if (finished) return; finished = true; clearTimeout(guard); speaking = false; setState(wakeOn ? 'listening' : 'idle'); resumeRec(); if (followUp && SR){ followUp = false; paused = false; arm((+cfg.convSeg || 15) * 1000, true); startRec(); } res(); };
+    const done = () => { if (finished) return; finished = true; clearTimeout(guard); speaking = false; setState(wakeOn ? 'listening' : 'idle'); resumeRec(); if (followUp && SR && wakeOn){ followUp = false; paused = false; arm((+cfg.convSeg || 15) * 1000, true); startRec(); } res(); };
     u.onend = done; u.onerror = done;
     setTimeout(() => speechSynthesis.speak(u), 60); // pausa corta tras cancel(): Chrome a veces descarta lo que se pide justo después
   });
@@ -831,7 +833,7 @@ function checkSpeechIdle(){
   SPK.waits = 0;
   if (SPK.any && !SPK.tailDone){ if (SPK.tail) return; SPK.tail = true; setTimeout(() => { SPK.tail = false; SPK.tailDone = true; checkSpeechIdle(); }, 700); return; }
   SPK.tailDone = false; // el eco de la sala se apaga antes de volver a escuchar
-  if (SPK.any){ SPK.any = false; speaking = false; setState(wakeOn ? 'listening' : 'idle'); resumeRec(); if (followUp && SR){ followUp = false; paused = false; arm((+cfg.convSeg || 15) * 1000, true); startRec(); } }
+  if (SPK.any){ SPK.any = false; speaking = false; setState(wakeOn ? 'listening' : 'idle'); resumeRec(); if (followUp && SR && wakeOn){ followUp = false; paused = false; arm((+cfg.convSeg || 15) * 1000, true); startRec(); } }
   if (SPK.wake){ const w = SPK.wake; SPK.wake = null; w(); }
 }
 function stopSpeaking(){ if ('speechSynthesis' in window) speechSynthesis.cancel(); SPK.capped = true; SPK.buf = ''; if (speaking) setTimeout(() => { if (speaking){ speaking = false; resumeRec(); setState(wakeOn ? 'listening' : 'idle'); } }, 400); }
@@ -911,7 +913,7 @@ function submitCapture(){
   if (pendingConfirm && text){ answerConfirm(text); return; }
   if (text.length > 1 && isEcho(text)){ // KAI se escuchó a sí misma: se descarta y sigue escuchando
     hint.innerHTML = '<span style="opacity:.6">Ignoré mi propio eco</span>';
-    if (followUp !== false) { arm(10000, true); startRec(); } else disarm();
+    if (followUp !== false && wakeOn) { arm(10000, true); startRec(); } else disarm();
     return;
   }
   if (text.length > 1) handle(text); else disarm();
@@ -1031,14 +1033,18 @@ document.addEventListener('visibilitychange', () => {
 });
 
 function updateWakeBtn(){
-  $('wakeBtn').classList.toggle('on', wakeOn);
-  if (!busy && !speaking) setState(wakeOn ? 'listening' : 'idle', wakeOn ? `Di «${cfg.wake}» cuando me necesites` : 'Toca el orbe o activa la escucha continua');
+  const b = $('wakeBtn'); b.classList.toggle('on', wakeOn); b.classList.toggle('off', !wakeOn);
+  b.title = wakeOn ? 'Micrófono encendido: toca para apagarlo' : 'Micrófono apagado: toca para encenderlo';
+  b.setAttribute('aria-label', b.title); b.setAttribute('aria-pressed', String(wakeOn));
+  if (!busy && !speaking) setState(wakeOn ? 'listening' : 'idle', wakeOn ? `Di «${cfg.wake}» cuando me necesites` : 'Micrófono apagado. Toca el orbe para decirme algo una vez.');
 }
 function toggleWake(force){
   if (!SR){ addMsg('e', 'Este navegador no tiene reconocimiento de voz. Usa Chrome o Edge.'); return; }
-  wakeOn = force ?? !wakeOn; updateWakeBtn();
+  wakeOn = force ?? !wakeOn;
   keepAwake(wakeOn);
-  if (wakeOn){ paused = false; startRec(); } else { disarm(); stopRec(); }
+  if (wakeOn){ paused = false; startRec(); }
+  else { followUp = false; armed = false; disarm(); stopRec(); setTimeout(stopRec, 300); } // apagado de verdad: no sigue la conversación
+  updateWakeBtn();
 }
 function pushToTalk(){
   if (speaking){ stopSpeaking(); return; }
@@ -2653,7 +2659,7 @@ const YES = /^(si|sí|dale|ok|okey|confirmo|confirmar|hazlo|adelante|de acuerdo|
 function answerConfirm(text){
   const n = norm(text); if (!pendingConfirm) return;
   if (YES.test(n)) pendingConfirm.resolve(true); else if (NO.test(n)) pendingConfirm.resolve(false);
-  else { addMsg('s', 'Dime «sí» o «no».'); arm(20000, true); startRec(); }
+  else { addMsg('s', 'Dime «sí» o «no».'); if (wakeOn){ arm(20000, true); startRec(); } }
 }
 function askConfirm(desc){
   return new Promise(res => {
@@ -2665,7 +2671,7 @@ function askConfirm(desc){
     const finish = ok => { if (!pendingConfirm) return; clearTimeout(timer); pendingConfirm = null; d.querySelector('.row').innerHTML = `<span class="small">${ok ? '✓ Confirmado' : '✕ Cancelado'}</span>`; showTyping(); res(ok); };
     pendingConfirm = {resolve:finish};
     d.addEventListener('click', e => { const b = e.target.closest('[data-c]'); if (b) finish(b.dataset.c === '1'); });
-    speak('¿Confirmas? ' + desc).then(() => { if (pendingConfirm && SR){ paused = false; arm(20000, true); startRec(); } });
+    speak('¿Confirmas? ' + desc).then(() => { if (pendingConfirm && SR && wakeOn){ paused = false; arm(20000, true); startRec(); } });
   });
 }
 
@@ -3501,7 +3507,9 @@ async function checkFiles(){
   initRec();
   if (!SR) addMsg('s', 'Este navegador no reconoce voz. Usa Chrome o Edge para hablar con KAI.');
   if (!cfg.apiKey) addMsg('s', 'Modo básico: agrega tu API key en ☰ › Ajustes para conversar libremente.');
-  if (cfg.autoWake && SR) toggleWake(true); else updateWakeBtn();
+  if (cfg.autoWake !== false && SR){ // al abrir, KAI empieza a escuchar sin tener que decir «KAI»
+    toggleWake(true); arm((+cfg.convSeg || 15) * 1000, true); setState('armed', `Te escucho… (o di «${cfg.wake}» cuando me necesites)`);
+  } else updateWakeBtn();
   if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) navigator.serviceWorker.register('sw.js').catch(() => {});
   checkFiles(); setTimeout(checkReminders, 3000); fillSync();
   $('dash').hidden = cfg.dash === false; $('dashBtn').classList.toggle('on', cfg.dash !== false); renderDash().catch(() => {});

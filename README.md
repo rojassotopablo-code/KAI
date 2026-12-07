@@ -56,6 +56,10 @@ Para actualizar KAI en el futuro: subes el `index.html` nuevo al mismo repositor
 - No compartas el enlace con la key ya cargada en un equipo ajeno. Si alguna vez se filtra, bórrala en la consola y crea otra.
 - Modelo recomendado para uso diario: **Haiku 5.5** (más rápido y barato). Sonnet 5.5 para tareas más complejas.
 
+## Cambios v5.9 — Micrófono que obedece
+- **Al abrir KAI empieza a escucharte solo:** puedes hablarle de inmediato, sin decir «KAI» (Ajustes › «Al abrir KAI, empezar a escucharme»; viene activado).
+- **El botón de ondas (arriba) es el interruptor del micrófono.** Encendido: KAI escucha y conversa. Apagado (ícono tachado en rojo): deja de escuchar de verdad, aunque esté en medio de una conversación o hablando; no retoma la conversación ni pide «sí/no» por voz (usa los botones). Tocar el orbe sigue sirviendo para decirle algo una sola vez.
+
 ## Cambios v5.8 — Interfaz de escritorio
 - **En el PC, KAI usa toda la pantalla:** orbe y centro de mando en una columna a la izquierda (tarjetas en grilla de dos columnas, sin desplazamiento lateral) y la conversación a la derecha, con burbujas de ancho cómodo y barras de desplazamiento finas. En el celular se ve igual que antes.
 - **Corregido: las apps creadas se veían angostas en el PC.** El visor de creaciones quedaba limitado por un choque de estilos; ahora la app ocupa todo el ancho.
